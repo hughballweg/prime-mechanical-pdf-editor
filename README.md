@@ -32,11 +32,13 @@ python t_ui2.py
 python t_ui3.py
 ```
 
+Every push to `main` also builds the installer at GitHub, installs it on a real Windows machine there, and runs all of these plus `t_frame.py`, which tries the window's buttons with a real mouse. See the Actions tab. Each run keeps its installer under "Artifacts" for 90 days.
+
 Each line of output starts with PASS or FAIL. The tests run on Linux and write to `/tmp`.
 
 ## Make the installer
 
-`build.sh` runs on Linux and needs `mingw-w64`, `makensis`, the Windows wheels from `req.txt` in `build/wheels`, Python 3.13 for Windows unpacked in `build/x`, and a Python environment with Pillow in `v`.
+`build.sh` runs on Linux and needs `mingw-w64`, `makensis`, the Windows wheels from `wheels.txt` in `build/wheels`, Python 3.13 for Windows unpacked in `build/x`, and a Python environment with Pillow in `v`.
 
 ## License
 
