@@ -163,6 +163,9 @@ class Window(QMainWindow):
         for b in (self.cust, self.o["size"][0], self.o["op"][0], self.fillb, *self.cols[:2:-1]):  # a narrow window drops the least needed options
             if self.opts not in shown or self.opts.row.sizeHint().width() <= w+16: break
             b.hide(); self.opts.row.invalidate()
+        for style in (Qt.ToolButtonTextBesideIcon, Qt.ToolButtonIconOnly):  # and these keep only their icons
+            [b.setToolButtonStyle(style) for b in self.obs.values()]; self.opts2.row.invalidate()
+            if self.opts2.row.sizeHint().width() <= w: break
         for f in shown: f.row.activate(); f.adjustSize(); f.raise_()
         ow, fw = self.opts.width() if self.opts in shown else 0, self.finder.width() if self.finder in shown else 0; self.opts.move((w-ow)//2, 0); self.opts2.move(max(-8, (w-self.opts2.width())//2), 47 if ow else 0); clash = ow and (w+ow)//2 > w-fw; self.finder.move(w-fw-10, 50 if clash else 0); self.foot.move((w-self.foot.width())//2, h-self.foot.height()-4); self.jobbar.move((w-self.jobbar.width())//2, h-self.jobbar.height()-(56 if self.foot in shown else 6))
     def show_find(self, on):
