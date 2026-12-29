@@ -12,7 +12,7 @@ none=lambda *a,**k:None; W.form=none
 # themes
 w.run('sample'); wait(300)
 for k in theme.THEMES: w.cfg['theme']=k; w.recolor(); wait(20)
-ok('themes',theme.C['accent']==theme.THEMES['evening'][1]['accent']); w.cfg['theme']='sage'; w.recolor(); w.save_cfg(); w2=W.Window('/tmp/pmhome'); ok('theme kept',theme.C['accent']==theme.THEMES['sage'][1]['accent']); w2.deleteLater(); w.cfg['theme']='blue'; w.recolor()
+ok('themes',theme.C['accent']==theme.THEMES['evening'][1]['accent']); w.cfg['theme']='sage'; w.recolor(); w.save_cfg(); w2=W.Window(HOME); ok('theme kept',theme.C['accent']==theme.THEMES['sage'][1]['accent']); w2.deleteLater(); w.cfg['theme']='blue'; w.recolor()
 # drawing to scale
 v=w.view; ft=9.0; last=lambda: v.marks(0)[-1]
 def move(x,y): QTest.mouseMove(v.viewport(),at(0,x,y)); wait(10)
@@ -48,5 +48,5 @@ b=SpellBox(w,v); r=b.step(); b.show(); wait(50); k=0
 while r and k<9: k+=1; b.auto[b.now[3][2]]=b.new.text(); b.put(b.new.text()); r=b.step()
 b.close(); t=w.pdf.doc[0].get_text()+w.pdf.doc[1].get_text(); ok('whole file',b.fixed==3 and 'furnce' not in t and 'MAINTENANCE' in t,t)
 w.run('t:text'); drag(0,(72,300),(300,330)); e=v.editor; QTest.keyClicks(e,'Chek the ductwrok '); m=QMenu(); hit=e.speller.bad_at(1); ok('right-click finds the word',hit and hit[2]=='Chek'); A=spell.choices(m,'Chek',lambda t:e.speller.swap(0,4,t)); A[0].trigger(); ok('suggestion goes in',e.toPlainText().startswith('Check the'),e.toPlainText()); m=e.createStandardContextMenu(); spell.choices(m,'ductwrok',none,m.actions()[0]); ok('suggestions sit on top',m.actions()[0].text()=='ductwork',m.actions()[0].text()); v.finish_edit(); wait(30)
-S.add('Zorbtek'); S.setup('/tmp/pmhome'); ok('my words are kept',S.ok('Zorbtek'))
+S.add('Zorbtek'); S.setup(HOME); ok('my words are kept',S.ok('Zorbtek'))
 w.run('t:edit'); wait(50); shot('spell'); print('errors',len(errs))

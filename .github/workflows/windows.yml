@@ -1,0 +1,63 @@
+name: Windows installer
+on:
+  push:
+    branches: [main, windows-build]
+    paths-ignore: ["*.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Get the parts
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends nsis gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 > /dev/null
+          python -m venv v && v/bin/pip install -q pillow
+          mkdir -p build/x build/wheels
+          curl -sfL -o build/py.zip https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg && unzip -q build/py.zip -d build/x
+          v/bin/pip download -q --no-deps -d build/wheels --only-binary=:all: --platform win_amd64 --python-version 3.13 --implementation cp --abi cp313 --abi abi3 --abi none -r wheels.txt
+      - name: Make the installer
+        run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: Installer, path: "build/setup/Prime Mechanical PDF Editor Setup.exe", if-no-files-found: error }
+      - name: QtTest, for the checks only
+        run: mkdir qttest && unzip -joq build/wheels/PySide6_Essentials*.whl PySide6/Qt6Test.dll PySide6/QtTest.pyd -d qttest
+      - uses: actions/upload-artifact@v4
+        with: { name: qttest, path: qttest, retention-days: 1 }
+  windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - name: Install it
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "screen size stays: $_" }
+          Start-Process "got/Installer/Prime Mechanical PDF Editor Setup.exe" -ArgumentList "/S" -Wait
+          $d = "$env:LOCALAPPDATA\Programs\Prime Mechanical PDF Editor"; if (!(Test-Path "$d\Prime Mechanical PDF Editor.exe")) { throw "not installed" }
+          "PM_INSTALLED=$d" >> $env:GITHUB_ENV; "PM_QTTEST=$pwd\got\qttest" >> $env:GITHUB_ENV; "PYTHONIOENCODING=utf-8" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force "\tmp\w\ui" > $null
+      - name: Every check on the installed program
+        run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_ui1 t_ui2 t_ui3; exit $LASTEXITCODE'
+      - name: The window's buttons, with a real mouse
+        if: always()
+        run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_frame; exit $LASTEXITCODE'
+      - name: The program starts from its icon
+        if: always()
+        run: |
+          $p = Start-Process "$env:PM_INSTALLED\Prime Mechanical PDF Editor.exe" -PassThru; Start-Sleep 12
+          $r = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object MainWindowTitle; if (!$r) { throw "no window" }; "::notice title=start::Window: $($r.MainWindowTitle)"; $r | Stop-Process
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: Pictures from Windows, path: '\tmp\s_*.png', if-no-files-found: warn, retention-days: 14 }

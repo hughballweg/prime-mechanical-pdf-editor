@@ -50,7 +50,7 @@ for c in ('v:one','v:two','v:twoscroll','v:scroll','fit:page','fit:width','actua
 w.run('v:one'); w.view.go(0); w.view.set_fit('page'); QTest.keyClick(w.view,Qt.Key_PageDown); ok('paging',w.view.cur==1)
 W.paper=lambda *a:{'w':792,'h':1224,'n':2,'at':0}; w.run('new'); ok('new',N()==2 and w.pdf.size(1)==(792,1224)); S['oo']=[ROOT+'/app/prime.png','/tmp/w/q.html']; 
 w.make_pdf([ROOT+'/app/prime.png']); ok('fromfiles',w.pdf.name=='prime.pdf')
-w.recover_save(); ok('recovery',len(os.listdir('/tmp/pmhome/recovery'))>=2)
+w.recover_save(); ok('recovery',len(os.listdir(HOME+'/recovery'))>=2)
 from PySide6.QtPrintSupport import QPrinter
 w.bar.setCurrentIndex(1); from pmpdf.printing import PrintBox; b=PrintBox(w,w.pdf,w.view,W.ranges); b.printer.setCurrentIndex(b.printer.count()-1); b.pr.setOutputFileName(O+'print.pdf'); b.run(w); d=fitz.open(O+'print.pdf'); ok('print',len(d)==2,[p.rect for p in d]); d[0].get_pixmap(dpi=50).save('/tmp/print.png')
 print('errors',len(errs))

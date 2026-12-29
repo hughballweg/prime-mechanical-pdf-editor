@@ -1,12 +1,15 @@
-import os; ROOT = os.path.dirname(os.path.abspath(__file__)); os.makedirs('/tmp/w/ui', exist_ok=True)
-import sys,os,time,shutil,traceback; sys.path.insert(0,ROOT+'/app'); os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+import os; ROOT = os.path.dirname(os.path.abspath(__file__)); os.makedirs('/tmp/w/ui', exist_ok=True); HOME = '/tmp/pmhome-'+os.path.basename(__file__)
+import sys,os,time,shutil,traceback
+if os.environ.get('PM_INSTALLED'):  # test the installed program, with the QtTest part it leaves out
+    sys.path.insert(0,os.environ['PM_INSTALLED']+'/app'); import PySide6; X=os.environ['PM_QTTEST']; PySide6.__path__.append(X); os.add_dll_directory(X); os.add_dll_directory(os.path.dirname(PySide6.__file__))
+else: sys.path.insert(0,ROOT+'/app'); os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 from PySide6.QtWidgets import QApplication; from PySide6.QtTest import QTest; from PySide6.QtCore import Qt,QPoint,QTimer
 from PySide6.QtGui import QFontDatabase
 
 from pmpdf.engine import *; from pmpdf import geom as G
 import pmpdf.window as W, pmpdf.dialogs as D
-app=QApplication([]); app.setStyle('Fusion'); shutil.rmtree('/tmp/pmhome',ignore_errors=True)
-errs=[]; w=W.Window('/tmp/pmhome'); L=w.log
+app=QApplication([]); app.setStyle('Fusion'); shutil.rmtree(HOME,ignore_errors=True)
+errs=[]; w=W.Window(HOME); L=w.log
 def log(e): errs.append(e); traceback.print_exception(e)
 w.log=log; sys.excepthook=lambda t,e,tb:(errs.append(e),traceback.print_exception(t,e,tb))
 w.resize(1440,900); w.show(); wait=QTest.qWait; ok=lambda n,c,x='':print('PASS' if c else 'FAIL',n,x)
