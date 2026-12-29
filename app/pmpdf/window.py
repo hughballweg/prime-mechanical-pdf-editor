@@ -439,7 +439,7 @@ class Window(QMainWindow):
         path = os.path.abspath(path)
         for w in self.ALL:
             for i in range(1, w.body.count()):
-                if w.body.widget(i).pdf.path and os.path.normcase(w.body.widget(i).pdf.path) == os.path.normcase(path): w.bar.setCurrentIndex(i); w is self or (w.raise_(), w.activateWindow()); return
+                if w.body.widget(i).pdf.path and os.path.normcase(os.path.abspath(w.body.widget(i).pdf.path)) == os.path.normcase(path): w.bar.setCurrentIndex(i); w is self or (w.raise_(), w.activateWindow()); return
         if not path.lower().endswith(".pdf"): self.make_pdf([path]); return
         pw, msg = None, "This file has a password. Type it to open the file."
         while True:
