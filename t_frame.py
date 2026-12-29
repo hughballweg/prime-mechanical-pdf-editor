@@ -44,6 +44,7 @@ def work():
     except Exception as e: errs.append(e); traceback.print_exc()
     done.append(1)
 w.run('sample'); wait(500); w.setGeometry(100,60,1200,700); w.raise_(); w.activateWindow(); w.close_doc=lambda i:(w.bar.removeTab(i),True)[1]; app.setQuitOnLastWindowClosed(False); wait(300)
-threading.Thread(target=work,daemon=True).start(); t=time.time()
-while not done and time.time()-t<90: wait(50)
-ok('finished',bool(done)); print('errors',len(errs),flush=True); os._exit(0)
+threading.Thread(target=work,daemon=True).start(); t=time.time()  # exec, not qWait: moving a window has a loop of its own, and qWait would hold the thread up
+def look():
+    if done or time.time()-t>100: ok('finished',bool(done)); print('errors',len(errs),flush=True); os._exit(0)
+K=QTimer(); K.timeout.connect(look); K.start(100); app.exec()

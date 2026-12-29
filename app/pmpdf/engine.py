@@ -344,6 +344,7 @@ class Pdf:
         try:
             tw = fitz.TextWriter(page.rect, color=color); p = fitz.Point(q.x-mb.x0, mb.y1-q.y); tw.append(p, text, font=font, fontsize=size)
             m = fitz.Matrix(stretch, 1)*fitz.Matrix(-angle); tw.write_text(page, morph=(p, m) if abs(angle) > .01 or abs(stretch-1) > .001 else None, render_mode=3 if hidden else 0)
+            letters(page, font, text)
         finally:
             d.xref_set_key(page.xref, "CropBox", crop[1] if crop[0] == "array" else "null")
             if rot: page.set_rotation(rot)
@@ -707,6 +708,23 @@ def write_file(path, data):
 
 
 FILES = {"arial": ("arial", "arialbd", "ariali", "arialbi"), "helvetica": ("arial", "arialbd", "ariali", "arialbi"), "calibri": ("calibri", "calibrib", "calibrii", "calibriz"), "timesnewroman": ("times", "timesbd", "timesi", "timesbi"), "times": ("times", "timesbd", "timesi", "timesbi"), "couriernew": ("cour", "courbd", "couri", "courbi"), "courier": ("cour", "courbd", "couri", "courbi"), "verdana": ("verdana", "verdanab", "verdanai", "verdanaz"), "tahoma": ("tahoma", "tahomabd", "tahoma", "tahomabd"), "segoeui": ("segoeui", "segoeuib", "segoeuii", "segoeuiz"), "georgia": ("georgia", "georgiab", "georgiai", "georgiaz"), "trebuchet": ("trebuc", "trebucbd", "trebucit", "trebucbi"), "consolas": ("consola", "consolab", "consolai", "consolaz"), "candara": ("candara", "candarab", "candarai", "candaraz"), "cambria": ("cambriab", "cambriab", "cambriai", "cambriaz"), "comicsans": ("comic", "comicbd", "comici", "comicz"), "aptos": ("aptos", "aptos-bold", "aptos-italic", "aptos-bold-italic"), "garamond": ("gara", "garabd", "garait", "garabd"), "centurygothic": ("gothic", "gothicb", "gothici", "gothicbi"), "arialnarrow": ("arialn", "arialnb", "arialni", "arialnbi")}
+
+
+def letters(page, font, text):
+    """Fonts such as Arial use one shape for a space and a no-break space, or for a hyphen and a soft hyphen, and the file then
+    names the wrong one: the words look right, but searching and copying miss them. Name the letters that were typed."""
+    want = {font.has_glyph(ord(c)): ord(c) for c in text if font.has_glyph(ord(c))}; d = page.parent
+    for f in page.get_fonts():
+        if f[2] != "Type0" or f[3].split("+")[-1].replace(" ", "") != font.name.replace(" ", ""): continue
+        k, v = d.xref_get_key(f[0], "ToUnicode")
+        if k != "xref": continue
+        x = int(v.split()[0]); src = d.xref_stream(x).decode("latin-1"); m = {}
+        for lo, hi, u in re.findall(r"<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>", src): m.update({g: u if g == int(lo, 16) else f"{int(u, 16)+g-int(lo, 16):0{len(u)}x}" for g in range(int(lo, 16), int(hi, 16)+1)})
+        for part in re.findall(r"beginbfchar(.*?)endbfchar", src, re.S): m.update({int(g, 16): u for g, u in re.findall(r"<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>", part)})
+        fix = {g: f"{c:04x}" for g, c in want.items() if c < 0x10000 and g in m and m[g].lower() != f"{c:04x}"}
+        if not fix: continue
+        m.update(fix); L = [f"<{g:04x}> <{u}>" for g, u in sorted(m.items())]; body = "\n".join(f"{len(L[i:i+100])} beginbfchar\n"+"\n".join(L[i:i+100])+"\nendbfchar" for i in range(0, len(L), 100))
+        d.update_stream(x, (re.split(r"\d+\s+beginbf(?:range|char)", src, maxsplit=1)[0]+body+"\nendcmap\nCMapName currentdict /CMap defineresource pop\nend end").encode("latin-1"))
 
 
 def system_font(low, b, i):

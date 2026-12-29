@@ -22,7 +22,7 @@ answer({'p':'all'}); w.a_crop((0,[100,100,800,600])); ok('crop',abs(w.pdf.size(0
 for c,v in (('header',{'tl':'{file}','bc':'Page {page}'}),('watermark',{'text':'DRAFT'}),('background',{})): answer(v); w.run(c)
 print('n',[len(w.pdf.marks(i)) for i in range(N())],[len(w.pdf.fields(i)) for i in range(N())]); ok('dress','DRAFT' in w.pdf.doc[1].get_text() and 'Page 2' in w.pdf.doc[1].get_text()); answer({'x':True}); w.run('watermark'); w.run('background'); w.run('header'); ok('undress','DRAFT' not in w.pdf.doc[1].get_text() and 'Page 2' not in w.pdf.doc[1].get_text()); answer({'prefix':'PM-'}); w.run('bates'); ok('bates','PM-000002' in w.pdf.doc[1].get_text())
 answer({'t':'Plan'}); w.run('addmark'); w.view.go(1); answer({'t':'Form'}); w.run('addmark'); w.toc.setCurrentItem(w.toc.topLevelItem(1)); w.toc_edit('in'); ok('toc',[x[:2] for x in w.pdf.doc.get_toc()]==[[1,'Plan'],[2,'Form']],w.pdf.doc.get_toc()); shot('toc')
-S['o']='/tmp/w/q.html'; w.run('attach'); ok('attach',w.alist.count()==1 and w.pdf.doc.embfile_names()==['q.html']); w.save_attachment('q.html'); ok('attsave',os.path.exists(O+'q.html'))
+S['o']=ROOT+'/testdata/q.html'; w.run('attach'); ok('attach',w.alist.count()==1 and w.pdf.doc.embfile_names()==['q.html']); w.save_attachment('q.html'); ok('attsave',os.path.exists(O+'q.html'))
 w.find.setText('OFFICE'); w.do_find(); ok('find',len(w.view.hits)==6,len(w.view.hits)); shot('find'); w.step_hit(1)
 answer({'f':'OFFICE','n':'WORKROOM'}); w.run('replace'); ok('replaceall','WORKROOM' in w.pdf.doc[0].get_text() and 'OFFICE' not in w.pdf.doc[0].get_text())
 answer({'s':'1/4" = 1\'-0"','a':True}); w.run('scale'); ok('scale',"-" in G.measured([m for m in w.pdf.marks(0) if m['type']=='length'][0]),G.measured([m for m in w.pdf.marks(0) if m['type']=='length'][0]))
@@ -44,11 +44,11 @@ S['f']='signed.pdf'; answer({'i':'new','n':'Test Person','p':'secret1','q':'secr
 S['o']=ROOT+'/app/sample.pdf'; w.run('compare'); wait(200); shot('compare'); w.c_close()
 for k in ('word','excel','ppt','images','text'): S['f']='out.'+{'word':'docx','excel':'xlsx','ppt':'pptx','images':'png','text':'txt'}[k]; answer({}); W.sure=lambda *a:False; w.run('to:'+k); job()
 ok('exports',{'out.docx','out.xlsx','out.pptx','out.txt','out 1.png'}<=set(os.listdir(O)),sorted(f for f in os.listdir(O) if f.startswith('out')))
-W.sure=lambda *a:True; w.open_path('/tmp/w/scan.pdf'); wait(100); w.run('ocr'); job(); ok('ocr',len(w.pdf.find('OFFICE',0))>3,w.toast.text()); w.pdf.dirty=False; w.c_close()
+W.sure=lambda *a:True; w.open_path(ROOT+'/testdata/scan.pdf'); wait(100); w.run('ocr'); job(); ok('ocr',len(w.pdf.find('OFFICE',0))>3,w.toast.text()); w.pdf.dirty=False; w.c_close()
 answer({'q':'96'}); w.run('shrink'); print(w.toast.text()); answer({}); w.run('props'); w.run('flatten'); ok('flatten',not w.pdf.fields(1) and not w.pdf.marks(0)); w.run('sanitize')
 for c in ('v:one','v:two','v:twoscroll','v:scroll','fit:page','fit:width','actual','keys','about','settings'): w.run(c); wait(20)
 w.run('v:one'); w.view.go(0); w.view.set_fit('page'); QTest.keyClick(w.view,Qt.Key_PageDown); ok('paging',w.view.cur==1)
-W.paper=lambda *a:{'w':792,'h':1224,'n':2,'at':0}; w.run('new'); ok('new',N()==2 and w.pdf.size(1)==(792,1224)); S['oo']=[ROOT+'/app/prime.png','/tmp/w/q.html']; 
+W.paper=lambda *a:{'w':792,'h':1224,'n':2,'at':0}; w.run('new'); ok('new',N()==2 and w.pdf.size(1)==(792,1224)); S['oo']=[ROOT+'/app/prime.png',ROOT+'/testdata/q.html']; 
 w.make_pdf([ROOT+'/app/prime.png']); ok('fromfiles',w.pdf.name=='prime.pdf')
 w.recover_save(); ok('recovery',len(os.listdir(HOME+'/recovery'))>=2)
 from PySide6.QtPrintSupport import QPrinter
