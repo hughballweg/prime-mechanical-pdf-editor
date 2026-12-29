@@ -1,0 +1,27 @@
+import os; ROOT = os.path.dirname(os.path.abspath(__file__)); os.makedirs('/tmp/w/ui', exist_ok=True)
+import sys,os,time,shutil,traceback; sys.path.insert(0,ROOT+'/app'); os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+from PySide6.QtWidgets import QApplication; from PySide6.QtTest import QTest; from PySide6.QtCore import Qt,QPoint,QTimer
+from PySide6.QtGui import QFontDatabase
+
+from pmpdf.engine import *; from pmpdf import geom as G
+import pmpdf.window as W, pmpdf.dialogs as D
+app=QApplication([]); app.setStyle('Fusion'); shutil.rmtree('/tmp/pmhome',ignore_errors=True)
+errs=[]; w=W.Window('/tmp/pmhome'); L=w.log
+def log(e): errs.append(e); traceback.print_exception(e)
+w.log=log; sys.excepthook=lambda t,e,tb:(errs.append(e),traceback.print_exception(t,e,tb))
+w.resize(1440,900); w.show(); wait=QTest.qWait; ok=lambda n,c,x='':print('PASS' if c else 'FAIL',n,x)
+shot=lambda n:(wait(250),w.grab().save(f'/tmp/s_{n}.png'))
+def answer(vals):
+    """stub dialogs"""
+    def f(parent,title,fields,okk='OK',text='',check=None):
+        r={k:(v[0] if v else None) for k,_,kind,*v in fields}; r={k:({'text':'','long':'','password':''}.get(kind,r[k]) if r[k] is None else r[k]) for k,_,kind,*v in fields}; r.update({k:v for k,v in vals.items() if k in r}); m=check(r) if check else None; m and print('CHECK',title,m); return None if m else r
+    W.form=f
+W.form=lambda *a,**k:None; W.settings=lambda parent,now,pick,fields:{k:(v[0] if v else None) for k,_,kind,*v in fields}
+W.sure=lambda *a:True; W.tell=lambda *a:print('TELL',a[1])
+def at(n,x,y): v=w.view; r=v.rect(n); s=v.z*W.UNIT; return QPoint(int(r.x()+x*s),int(r.y()+y*s))
+def click(n,x,y,k=Qt.NoModifier): QTest.mouseClick(w.view.viewport(),Qt.LeftButton,k,at(n,x,y)); wait(20)
+def drag(n,a,b,steps=4):
+    vp=w.view.viewport(); QTest.mousePress(vp,Qt.LeftButton,Qt.NoModifier,at(n,*a))
+    for i in range(1,steps+1): QTest.mouseMove(vp,at(n,a[0]+(b[0]-a[0])*i/steps,a[1]+(b[1]-a[1])*i/steps)); wait(5)
+    QTest.mouseRelease(vp,Qt.LeftButton,Qt.NoModifier,at(n,*b)); wait(20)
+def keys(t): QTest.keyClicks(QApplication.focusWidget(),t); wait(10)

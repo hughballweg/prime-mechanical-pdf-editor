@@ -1,0 +1,470 @@
+"""Shapes shared by the screen and the saved PDF.
+
+A markup ("mark") is a plain dict. Its coordinates are in base space: the page as it is shown,
+origin top left, y down, in points. shapes(mark) turns it into simple primitives that
+paint() draws with Qt and stream() writes as PDF drawing commands.
+"""
+import math, re
+import fitz
+
+ID = (1, 0, 0, 1, 0, 0)
+FONTS = {"sans": "helv", "sansB": "hebo", "sansI": "heit", "sansBI": "hebi"}
+LH, PAD, K = 1.22, 4, .5523
+
+
+def mul(m, n):
+    """Apply n first, then m."""
+    return (m[0]*n[0]+m[2]*n[1], m[1]*n[0]+m[3]*n[1], m[0]*n[2]+m[2]*n[3], m[1]*n[2]+m[3]*n[3],
+            m[0]*n[4]+m[2]*n[5]+m[4], m[1]*n[4]+m[3]*n[5]+m[5])
+
+
+def inv(m):
+    d = m[0]*m[3]-m[1]*m[2]
+    return (m[3]/d, -m[1]/d, -m[2]/d, m[0]/d, (m[2]*m[5]-m[3]*m[4])/d, (m[1]*m[4]-m[0]*m[5])/d)
+
+
+def app(m, p):
+    return (m[0]*p[0]+m[2]*p[1]+m[4], m[1]*p[0]+m[3]*p[1]+m[5])
+
+
+def bbox(pts):
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return [min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys)]
+
+
+def corners(b):
+    x, y, w, h = b
+    return [(x, y), (x+w, y), (x+w, y+h), (x, y+h)]
+
+
+def dist(a, b):
+    return math.hypot(a[0]-b[0], a[1]-b[1])
+
+
+def clean(s):
+    """Text limited to what the built-in PDF fonts can show."""
+    s = s.replace("\u2032", "'").replace("\u2033", '"').replace("\u2300", "Ø").replace("\u2205", "Ø").replace("\t", "    ")
+    return s.encode("cp1252", "replace").decode("cp1252")
+
+
+def text_w(s, size, font="sans"):
+    return fitz.get_text_length(clean(s), FONTS[font], size)
+
+
+def wrap(text, width, size, font="sans"):
+    out = []
+    for line in text.split("\n"):
+        cur = ""
+        for word in re.findall(r"\S*\s*", line)[:-1] or [""]:
+            if cur and text_w((cur+word).rstrip(), size, font) > width:
+                out.append(cur.rstrip()); cur = ""
+            while len(word) > 1 and text_w(word.rstrip(), size, font) > width:
+                n = len(word)-1
+                while n > 1 and text_w(word[:n], size, font) > width:
+                    n -= 1
+                out.append(word[:n]); word = word[n:]
+            cur += word
+        out.append(cur.rstrip())
+    return out
+
+
+# ---------------------------------------------------------------- measuring
+SCALES = [(f'{t}" = 1\'-0"', 12/(72*v), "ft") for t, v in (("1/16", 1/16), ("3/32", 3/32), ("1/8", 1/8), ("3/16", 3/16), ("1/4", 1/4), ("3/8", 3/8), ("1/2", .5), ("3/4", .75), ("1", 1), ("1-1/2", 1.5), ("3", 3))]
+SCALES += [(f'1" = {n}\'', 12*n/72, "ft") for n in (10, 20, 30, 40, 50, 60, 100)] + [(f"1:{n} (metric)", n/72, "m") for n in (20, 50, 100, 200, 500)]
+
+
+def grain(sc):
+    """The smallest step worth showing at this scale, in inches: a whole inch on a plan, a sixteenth on a detail."""
+    k = sc["k"] if sc else 1/72
+    return 1 if k > 2 else .5 if k > .6 else .25 if k > .3 else 1/16
+
+
+def fmt_len(pt, sc):
+    if not sc: return f'{pt/72:.2f}"'
+    inch = pt*sc["k"]
+    if sc["sys"] == "m":
+        m = inch*.0254; return f"{m*1000:.0f} mm" if m < 1 else f"{m:.3f}".rstrip("0").rstrip(".")+" m"
+    q = round(inch*16)/16
+    if abs(q-inch) > .002: g = grain(sc); q = round(inch/g)*g  # typed sizes keep their sixteenths
+    ft = int(q//12); q -= ft*12; n = int(q); f = round((q-n)*16); d = 16
+    while f and f % 2 == 0: f //= 2; d //= 2
+    return f"{ft}'-{n}{f' {f}/{d}' if f else ''}\""
+
+
+def fmt_size(pt, sc):
+    """Widths and diameters: small ones read better in inches."""
+    if not sc or sc["sys"] == "m" or pt*sc["k"] >= 72: return fmt_len(pt, sc)
+    q = round(pt*sc["k"]*16)/16; n = int(q); f = round((q-n)*16); d = 16
+    while f and f % 2 == 0: f //= 2; d //= 2
+    return f"{n if n or not f else ''}{' ' if n and f else ''}{f'{f}/{d}' if f else ''}\""
+
+
+def parse_sizes(s, sc):
+    """What someone types while drawing, such as 12' 6" or 10' x 8', as lengths on the page in points."""
+    out = []
+    for t in re.split(r"[x×*,]", s.lower()):
+        t = t.strip()
+        if not t: continue
+        if re.fullmatch(r"\d*\.?\d+", t): v = float(t)*(1 if not sc else 1000/25.4 if sc["sys"] == "m" else 12)
+        else: v = parse_len(t)
+        if not v: return []
+        out.append(v/(sc["k"] if sc else 1/72))
+    return out
+
+
+def fmt_area(a, sc):
+    if not sc:
+        return f"{a/5184:.2f} sq in"
+    return f"{a*sc['k']**2*.00064516:.2f} m²" if sc["sys"] == "m" else f"{a*sc['k']**2/144:,.1f} sq ft"
+
+
+def parse_len(s):
+    """'12\\' 6 1/2\"' or '8 m' -> inches (0 when it can't be read)."""
+    s = s.strip().lower().replace("′", "'").replace("’", "'").replace("″", '"').replace("”", '"')
+    m = re.fullmatch(r"([\d.]+)\s*(mm|cm|m)", s)
+    if m:
+        return float(m[1])*{"mm": 1, "cm": 10, "m": 1000}[m[2]]/25.4
+    m = re.fullmatch(r"(?:([\d.]+)\s*(?:'|ft|feet|foot))?[\s-]*(?:(\d+(?:\.\d+)?)(?!\s*/))?[\s-]*(?:(\d+)\s*/\s*(\d+))?\s*(?:\"|in|inches)?", s)
+    if not m or not s or not any(m.groups()):
+        return 0
+    f = int(m[3])/int(m[4]) if m[3] and int(m[4]) else 0
+    rest = float(m[2] or 0)+f
+    return rest*12 if m[1] is None and '"' not in s and "in" not in s else float(m[1] or 0)*12+rest
+
+
+def path_len(p):
+    return sum(dist(a, b) for a, b in zip(p, p[1:]))
+
+
+def poly_area(p):
+    return abs(sum(a[0]*b[1]-b[0]*a[1] for a, b in zip(p, p[1:]+p[:1]))/2)
+
+
+def scaled(a): return a["type"] in ("length", "perimeter", "area", "duct", "angle") or a.get("cad")
+
+
+def turned(a):
+    """The angle between the two legs, 0 to 180."""
+    p, v, q = a["pts"]; d = abs(math.degrees(math.atan2(p[1]-v[1], p[0]-v[0])-math.atan2(q[1]-v[1], q[0]-v[0]))) % 360; return min(d, 360-d)
+
+
+def measured(a):
+    t, sc = a["type"], a.get("scale")
+    if t in ("length", "perimeter"): return fmt_len(path_len(a["pts"]), sc)
+    if t == "area": return fmt_area(poly_area(a["pts"]), sc)
+    if t == "count": return f"{len(a['pts'])} counted"
+    if t == "angle": return f"{turned(a):.1f}".rstrip("0").rstrip(".")+"°"
+    if t == "duct": return f"{fmt_len(path_len(a['pts']), sc)}, {fmt_size(a['gap'], sc)} wide"
+    if not a.get("cad"): return ""
+    if t in ("line", "polyline"): return fmt_len(path_len(a["pts"]), sc)
+    if t == "polygon": return f"{fmt_len(path_len(a['pts']+a['pts'][:1]), sc)} around, {fmt_area(poly_area(a['pts']), sc)}"
+    if t == "rect": return f"{fmt_len(a['box'][2], sc)} × {fmt_len(a['box'][3], sc)}"
+    if t == "ellipse": return ("Ø "+fmt_size(a["box"][2], sc)) if abs(a["box"][2]-a["box"][3]) < .05 else f"{fmt_len(a['box'][2], sc)} × {fmt_len(a['box'][3], sc)}"
+    if t == "arc": c = circle(a["pts"]); return "R "+fmt_len(c[2], sc) if c else ""
+    return ""
+
+
+# ---------------------------------------------------------------- primitives
+def poly(pts, close=False):
+    return [("L" if i else "M", *p) for i, p in enumerate(pts)] + ([("Z",)] if close else [])
+
+
+def oval(x, y, w, h):
+    a, b = w/2, h/2; cx, cy = x+a, y+b
+    return [("M", cx+a, cy), ("C", cx+a, cy+b*K, cx+a*K, cy+b, cx, cy+b), ("C", cx-a*K, cy+b, cx-a, cy+b*K, cx-a, cy), ("C", cx-a, cy-b*K, cx-a*K, cy-b, cx, cy-b), ("C", cx+a*K, cy-b, cx+a, cy-b*K, cx+a, cy), ("Z",)]
+
+
+def cloud(pts, r):
+    s = 1 if sum(a[0]*b[1]-b[0]*a[1] for a, b in zip(pts, pts[1:]+pts[:1])) > 0 else -1
+    d = [("M", *pts[0])]
+    for a, b in zip(pts, pts[1:]+pts[:1]):
+        L = dist(a, b)
+        if not L:
+            continue
+        n = max(1, round(L/(r*1.7))); ux, uy = (b[0]-a[0])/n, (b[1]-a[1])/n; ox, oy = uy*s*.62, -ux*s*.62
+        for j in range(n):
+            x, y = a[0]+ux*j, a[1]+uy*j
+            d.append(("C", x+ox-ux*.12, y+oy-uy*.12, x+ux*1.12+ox, y+uy*1.12+oy, x+ux, y+uy))
+    return d+[("Z",)]
+
+
+def smooth(s):
+    if len(s) < 3:
+        return poly(s if len(s) > 1 else [s[0], (s[0][0]+.1, s[0][1])])
+    d, p = [("M", *s[0])], s[0]
+    for i in range(1, len(s)):
+        c = s[i]; e = c if i == len(s)-1 else ((c[0]+s[i+1][0])/2, (c[1]+s[i+1][1])/2)
+        d.append(("C", p[0]+(c[0]-p[0])*2/3, p[1]+(c[1]-p[1])*2/3, e[0]+(c[0]-e[0])*2/3, e[1]+(c[1]-e[1])*2/3, *e)); p = e
+    return d
+
+
+def head(tip, frm, L):
+    t = math.atan2(tip[1]-frm[1], tip[0]-frm[0])
+    return poly([tip, (tip[0]-L*math.cos(t-.36), tip[1]-L*math.sin(t-.36)), (tip[0]-L*math.cos(t+.36), tip[1]-L*math.sin(t+.36))], True)
+
+
+def turn(r, x, y):
+    c, s = round(math.cos(math.radians(r)), 9), round(math.sin(math.radians(r)), 9)
+    return (c, s, -s, c, x, y)
+
+
+def frame(a):
+    """Local frame of a box whose content is turned: matrix, width, height."""
+    r, (x, y, w, h) = a.get("rot", 0), a["box"]
+    return {0: ID[:4]+(x, y), 90: (0, 1, -1, 0, x+w, y), 180: (-1, 0, 0, -1, x+w, y+h), 270: (0, -1, 1, 0, x, y+h)}[r], h if r % 180 else w, w if r % 180 else h
+
+
+def set_size(a, w, h):
+    """Resize in reading direction, keeping the first corner where it is."""
+    r = a.get("rot", 0); x, y, ow, oh = a["box"]; W, H = (h, w) if r % 180 else (w, h)
+    a["box"] = [x+ow-W if r in (90, 180) else x, y+oh-H if r in (180, 270) else y, W, H]
+
+
+def text_height(a):
+    s, p = a["size"], PAD*a.get("k", 1)
+    return len(wrap(a["text"], frame(a)[1]-2*p, s))*s*LH+2*p
+
+
+def grow(a, least=0):
+    set_size(a, frame(a)[1], max(least, text_height(a)))
+
+
+def circle(P):
+    """Center and radius of the circle through three points."""
+    (ax, ay), (bx, by), (cx, cy) = P; d = 2*(ax*(by-cy)+bx*(cy-ay)+cx*(ay-by))
+    if abs(d) < 1e-6: return None
+    a, b, c = ax*ax+ay*ay, bx*bx+by*by, cx*cx+cy*cy; x, y = (a*(by-cy)+b*(cy-ay)+c*(ay-by))/d, (a*(cx-bx)+b*(ax-cx)+c*(bx-ax))/d; return x, y, dist((x, y), P[0])
+
+
+def arc_pts(P):
+    """Start, end and a point it passes through -> points along the arc."""
+    c = circle(P)
+    if not c or c[2] > 1e5: return [P[0], P[1]]
+    x, y, r = c; A = [math.atan2(p[1]-y, p[0]-x) for p in P]; e, m = (A[1]-A[0]) % (2*math.pi), (A[2]-A[0]) % (2*math.pi); e = e if m <= e else e-2*math.pi; n = max(8, int(abs(e)/.06)); return [(x+r*math.cos(A[0]+e*i/n), y+r*math.sin(A[0]+e*i/n)) for i in range(n+1)]
+
+
+def beside(P, d):
+    """The same path moved sideways by d, with clean corners. Left of the direction of travel is minus."""
+    P = [p for i, p in enumerate(P) if not i or dist(p, P[i-1]) > 1e-6]; out = []
+    N = [((a[1]-b[1])/dist(a, b), (b[0]-a[0])/dist(a, b)) for a, b in zip(P, P[1:])]
+    for i, p in enumerate(P):
+        a, b = N[max(0, i-1)], N[min(i, len(N)-1)]; k = 1+a[0]*b[0]+a[1]*b[1]; k = max(k, .12); out.append((p[0]+d*(a[0]+b[0])/k, p[1]+d*(a[1]+b[1])/k))
+    return out
+
+
+def size_text(s, p, q, size, color, pos, rot=0, off=0):
+    """A size written along the line from p to q, above or below it, always readable from the bottom or the right."""
+    an = math.degrees(math.atan2(q[1]-p[1], q[0]-p[0]))-rot; an = (an+90) % 180-90; an = -90 if an > 89.99 else an; x, y = (p[0]+q[0])/2, (p[1]+q[1])/2
+    if pos == "on": return label(s, x, y, size, color, an+rot)
+    w = text_w(s, size, "sansB"); g = off+size*.38; b = -g if pos == "above" else g+size*.74
+    return {"g": turn(an+rot, x, y), "items": [{"d": poly(corners((-w/2-size*.15, b-size*.8, w+size*.3, size*1.02)), True), "fill": "#ffffff", "fop": .82}, {"text": s, "x": -w/2, "y": b, "size": size, "font": "sansB", "color": color}]}
+
+
+def sizes(a):
+    """The sizes written on a scaled drawing."""
+    pos, t, sc = a.get("dim", "off"), a["type"], a.get("scale")
+    if pos == "off" or not a.get("cad"): return []
+    c, s, rot, w = a.get("color", "#000000"), a.get("size", 10), a.get("rot", 0), a.get("width", 1)/2; put = lambda txt, p, q, off=w: size_text(txt, p, q, s, c, pos, rot, off)
+    if t in ("line", "polyline", "polygon", "duct"):
+        P = a["pts"]+(a["pts"][:1] if t == "polygon" else []); L = [(p, q) for p, q in zip(P, P[1:]) if dist(p, q) > s*.8 or len(P) == 2]
+        return [put(fmt_len(dist(p, q), sc)+(f"  ({fmt_size(a['gap'], sc)} wide)" if t == "duct" and not i else ""), p, q, w+(a["gap"]/2 if t == "duct" else 0)) for i, (p, q) in enumerate(L)]
+    if t == "rect":
+        x, y, W, H = a["box"]; up = pos == "above"; X, Y = (x, y) if up else (x+W, y+H); return [put(fmt_len(W, sc), (x, Y), (x+W, Y)), put(fmt_len(H, sc), (X, y+H), (X, y))]
+    if t == "ellipse": x, y, W, H = a["box"]; Y = y if pos == "above" else y+H; return [put(measured(a), (x, Y), (x+W, Y))]
+    if t == "arc": A = arc_pts(a["pts"]); i = len(A)//2; return [put(measured(a), A[max(0, i-1)], A[min(len(A)-1, i+1)])]
+    return []
+
+
+def label(s, x, y, size, color, rot=0):
+    w, h = text_w(s, size, "sansB")+size*.7, size*1.4
+    return {"g": turn(rot, x, y), "items": [{"d": poly(corners((-w/2, -h/2, w, h)), True), "fill": "#ffffff", "fop": .9}, {"text": s, "x": -w/2+size*.35, "y": size*.35, "size": size, "font": "sansB", "color": color}]}
+
+
+DASH = {"dash": (4, 2.4), "dot": (.01, 1.9), "center": (9, 2, 1.8, 2)}
+
+
+def shapes(a): return drawn(a)+sizes(a)
+
+
+def drawn(a):
+    t, k, c, op = a["type"], a.get("k", 1), a.get("color", "#e5391f"), a.get("op", 1)
+    w = a.get("width", 1.5); S = {"stroke": c, "w": w, "op": op}; d = DASH.get(a.get("dash"));
+    if d: S["dash"] = [v*(1.6*k+w*.9) for v in d]
+    F = {"fill": a["fill"], "fop": op*.35} if a.get("fill") else {}
+    P = a.get("pts")
+    if t == "pen": return [{"d": smooth(s), **S} for s in a["strokes"]]
+    if t == "line" or t == "polyline": return [{"d": poly(P), **S}]
+    if t == "arrow":
+        p, q = P; L = min(6*k+w*3, dist(p, q)); an = math.atan2(q[1]-p[1], q[0]-p[0])
+        return [{"d": poly([p, (q[0]-L*.8*math.cos(an), q[1]-L*.8*math.sin(an))]), **S}, {"d": head(q, p, L), "fill": c, "fop": op}]
+    if t == "polygon": return [{"d": poly(P, True), **S, **F}]
+    if t == "polycloud": return [{"d": cloud(P, 6*k+w*1.5), **S, **F}]
+    if t == "arc": return [{"d": poly(arc_pts(P)), **S}]
+    if t == "duct":
+        if len(P) < 2 or path_len(P) < .01: return []
+        l, q = beside(P, -a["gap"]/2), beside(P, a["gap"]/2); return [{"d": poly(l+q[::-1], True), **S, **F}]
+    if t == "angle":
+        p, v, q = P; r = min(dist(p, v), dist(q, v), 26*k+w*4)*.8; A, B = (math.atan2(e[1]-v[1], e[0]-v[0]) for e in (p, q)); D = (B-A+math.pi) % (2*math.pi)-math.pi; m = A+D/2; sz = a.get("size", 11); n = max(6, int(abs(D)/.08)); far = r+sz*1.5
+        return [{"d": poly([p, v, q]), **S}, {"d": poly([(v[0]+r*math.cos(A+D*i/n), v[1]+r*math.sin(A+D*i/n)) for i in range(n+1)]), **{**S, "w": w*.8}}, label(measured(a), v[0]+far*math.cos(m), v[1]+far*math.sin(m), sz, c, a.get("rot", 0))]
+    if t == "rect": return [{"d": poly(corners(a["box"]), True), **S, **F}]
+    if t == "ellipse": return [{"d": oval(*a["box"]), **S, **F}]
+    if t == "cloud": return [{"d": cloud(corners(a["box"]), 6*k+w*1.5), **S, **F}]
+    if t == "highlight": return [{"d": poly(q, True), "fill": c, "fop": op, "mul": True} for q in a["quads"]]
+    if t in ("underline", "strike", "squiggly"):
+        out = []
+        for q in a["quads"]:  # corners: top left, top right, bottom right, bottom left in reading direction
+            f = .55 if t == "strike" else .94; m = lambda u, v: (u[0]+(v[0]-u[0])*f, u[1]+(v[1]-u[1])*f)
+            p, e = m(q[0], q[3]), m(q[1], q[2]); h = dist(q[0], q[3]); lw = max(.7, h*.07)
+            if t == "squiggly":
+                n = max(2, int(dist(p, e)/(h*.16))); nx, ny = (q[3][0]-q[0][0])/h, (q[3][1]-q[0][1])/h
+                pts = [(p[0]+(e[0]-p[0])*i/n+nx*(i % 2)*h*.09, p[1]+(e[1]-p[1])*i/n+ny*(i % 2)*h*.09) for i in range(n+1)]
+                out.append({"d": poly(pts), "stroke": c, "w": lw*.8, "op": op})
+            else: out.append({"d": poly([p, e]), "stroke": c, "w": lw, "op": op})
+        return out
+    if t in ("text", "callout"):
+        m, fw, fh = frame(a); s, p, out, items = a["size"], PAD*k, [], []
+        if a.get("tip"):
+            x, y, bw, bh = a["box"]; tip = a["tip"]
+            if not (x <= tip[0] <= x+bw and y <= tip[1] <= y+bh):
+                e = min([(x, y+bh/2), (x+bw, y+bh/2), (x+bw/2, y), (x+bw/2, y+bh)], key=lambda q: dist(q, tip))
+                out += [{"d": poly([e, tip]), **S}, {"d": head(tip, e, 6*k+w*2.4), "fill": c, "fop": op}]
+        box = poly(corners((0, 0, fw, fh)), True); call = t == "callout"
+        if call or a.get("border") or a.get("fill"):
+            items.append({"d": box, **({"stroke": c, "w": w, "op": op} if call or a.get("border") else {}), "fill": a.get("fill") or ("#ffffff" if call else None), "fop": op})
+        items += [{"text": l, "x": p, "y": p+s*.95+i*s*LH, "size": s, "font": "sans", "color": c, "op": op} for i, l in enumerate(wrap(a["text"], fw-2*p, s)) if l]
+        return out+[{"g": m, "items": items}]
+    if t == "note":
+        r = 11*k; body = [("M", 0, r*.25), ("C", 0, 0, 0, 0, r*.25, 0), ("L", r*1.75, 0), ("C", r*2, 0, r*2, 0, r*2, r*.25), ("L", r*2, r*1.2), ("C", r*2, r*1.45, r*2, r*1.45, r*1.75, r*1.45), ("L", r*.95, r*1.45), ("L", r*.45, r*1.95), ("L", r*.45, r*1.45), ("L", r*.25, r*1.45), ("C", 0, r*1.45, 0, r*1.45, 0, r*1.2), ("Z",)]
+        return [{"g": turn(a.get("rot", 0), *a["at"]), "items": [{"d": body, "fill": c, "fop": op, "stroke": "#ffffff", "w": k}, {"d": poly([(r*.4, r*.5), (r*1.6, r*.5)]), "stroke": "#ffffff", "w": 1.4*k}, {"d": poly([(r*.4, r*.95), (r*1.2, r*.95)]), "stroke": "#ffffff", "w": 1.4*k}]}]
+    if t == "stamp":
+        m, fw, fh = frame(a); u = fh/46; sub = a.get("sub"); s = min((20 if sub else 25)*u, (fw-18*u)/text_w(a["text"], 1, "sansB")); i = 3.2*u
+        it = [{"d": poly(corners((1.2*u, 1.2*u, fw-2.4*u, fh-2.4*u)), True), "stroke": c, "w": 2.2*u, "fill": "#ffffff", "fop": .82}, {"d": poly(corners((1.2*u+i, 1.2*u+i, fw-2.4*u-2*i, fh-2.4*u-2*i)), True), "stroke": c, "w": .7*u},
+              {"text": a["text"], "x": (fw-text_w(a["text"], s, "sansB"))/2, "y": 25*u if sub else 23*u+s*.36, "size": s, "font": "sansB", "color": c}]
+        if sub:
+            ss = min(8.5*u, (fw-16*u)/text_w(sub, 1)); it.append({"text": sub, "x": (fw-text_w(sub, ss))/2, "y": 37*u, "size": ss, "font": "sans", "color": c})
+        return [{"g": m, "items": it}]
+    if t in ("check", "cross", "dot"):
+        m, W, H = frame(a); sw = min(W, H)*.13
+        it = [{"d": poly([(W*.14, H*.55), (W*.4, H*.82), (W*.88, H*.18)]), "stroke": c, "w": sw}] if t == "check" else [{"d": poly([(W*.18, H*.18), (W*.82, H*.82)]), "stroke": c, "w": sw}, {"d": poly([(W*.82, H*.18), (W*.18, H*.82)]), "stroke": c, "w": sw}] if t == "cross" else [{"d": oval(W*.22, H*.22, W*.56, H*.56), "fill": c}]
+        return [{"g": m, "items": it}]
+    if t == "ink":  # a drawn signature: strokes are fractions of the box
+        m, W, H = frame(a); return [{"g": m, "items": [{"d": smooth([(x*W, y*H) for x, y in s]), "stroke": c, "w": max(.6, H*.028)} for s in a["strokes"]]}]
+    if t == "picture":
+        m, W, H = frame(a); return [{"g": m, "items": [{"img": a["img"], "w": W, "h": H, "op": op}]}]
+    if t in ("length", "perimeter", "area"):
+        txt = measured(a); sz = a.get("size", 11)
+        if t == "length":
+            p, q = P; L = min(7*k+w*2, dist(p, q)/2); an = math.atan2(q[1]-p[1], q[0]-p[0]); n = 5*k+w; X, Y = -math.sin(an)*n, math.cos(an)*n
+            return [{"d": poly(P), **S}, {"d": head(q, p, L), "fill": c, "fop": op}, {"d": head(p, q, L), "fill": c, "fop": op}, {"d": poly([(p[0]-X, p[1]-Y), (p[0]+X, p[1]+Y)]), **S}, {"d": poly([(q[0]-X, q[1]-Y), (q[0]+X, q[1]+Y)]), **S}]+([] if a.get("dim") == "off" else [size_text(txt, p, q, sz, c, a["dim"], a.get("rot", 0), w/2)] if a.get("dim", "on") != "on" else [label(txt, (p[0]+q[0])/2, (p[1]+q[1])/2, sz, c, a.get("rot", 0))])
+        if t == "perimeter":
+            i = (len(P)-1)//2; m, n = P[i], P[min(i+1, len(P)-1)]
+            return [{"d": poly(P), **S}]+[{"d": oval(p[0]-w*1.4, p[1]-w*1.4, w*2.8, w*2.8), "fill": c} for p in P]+[label(txt, (m[0]+n[0])/2, (m[1]+n[1])/2, sz, c, a.get("rot", 0))]
+        return [{"d": poly(P, True), **S, "fill": c, "fop": op*.2}, label(txt, sum(p[0] for p in P)/len(P), sum(p[1] for p in P)/len(P), sz, c, a.get("rot", 0))]
+    if t == "count":
+        out = []; r = 9*k
+        for i, p in enumerate(P):
+            s = r*(.85 if i > 98 else 1.1); n = str(i+1)
+            out += [{"d": oval(p[0]-r, p[1]-r, 2*r, 2*r), "fill": c, "stroke": "#ffffff", "w": k}, {"g": turn(a.get("rot", 0), *p), "items": [{"text": n, "x": -text_w(n, s, "sansB")/2, "y": s*.36, "size": s, "font": "sansB", "color": "#ffffff"}]}]
+        return out
+    if t == "redact": return [{"d": poly(q, True), "fill": "#111111", "fop": .55, "stroke": "#e5391f", "w": 1} for q in a["quads"]]
+    return []
+
+
+def extent(ps, m=ID, out=None):
+    out = [] if out is None else out
+    for p in ps:
+        if "g" in p: extent(p["items"], mul(m, p["g"]), out)
+        elif "text" in p:
+            w = text_w(p["text"], p["size"], p["font"]); out += [app(m, q) for q in corners((p["x"], p["y"]-p["size"], w, p["size"]*1.3))]
+        elif "img" in p: out += [app(m, q) for q in corners((0, 0, p["w"], p["h"]))]
+        else:
+            g = (p.get("w", 0)/2 if p.get("stroke") else 0)+.5
+            for c in p["d"]:
+                for i in range(1, len(c), 2):
+                    x, y = app(m, (c[i], c[i+1])); out += [(x-g, y-g), (x+g, y+g)]
+    return out
+
+
+def bounds(a):
+    if "box" in a: return bbox(corners(a["box"])+([a["tip"]] if a.get("tip") else []))
+    if a["type"] == "note": r = 22*a.get("k", 1); return bbox([app(turn(a.get("rot", 0), *a["at"]), p) for p in ((0, 0), (r, r))])
+    if a["type"] == "arc": return bbox(arc_pts(a["pts"]))
+    if a["type"] == "duct" and len(a["pts"]) > 1: return bbox(beside(a["pts"], a["gap"]/2)+beside(a["pts"], -a["gap"]/2))
+    if "pts" in a: return bbox(a["pts"])
+    if "quads" in a: return bbox([p for q in a["quads"] for p in q])
+    return bbox([p for s in a["strokes"] for p in s])
+
+
+def transform(a, m):
+    """Move a mark through a matrix made of quarter turns and shifts."""
+    f = lambda p: app(m, p)
+    for k in ("tip", "at"):
+        if a.get(k): a[k] = f(a[k])
+    if "box" in a: a["box"] = bbox([f(p) for p in corners(a["box"])])
+    if "pts" in a: a["pts"] = [f(p) for p in a["pts"]]
+    if "quads" in a: a["quads"] = [[f(p) for p in q] for q in a["quads"]]
+    if a["type"] == "pen": a["strokes"] = [[f(p) for p in s] for s in a["strokes"]]
+    r = round(math.degrees(math.atan2(m[1], m[0]))) % 360
+    if r: a["rot"] = (a.get("rot", 0)+r) % 360
+    return a
+
+
+# ---------------------------------------------------------------- PDF drawing commands
+def rgb(h):
+    return tuple(int(h[i:i+2], 16)/255 for i in (1, 3, 5))
+
+
+def num(v):
+    s = f"{v:.3f}".rstrip("0").rstrip("."); return "0" if s in ("", "-0") else s
+
+
+def nums(v):
+    return " ".join(num(x) for x in v)
+
+
+def stream(ps):
+    """-> (commands, resources) where resources = {'fonts': {...}, 'gs': {...}, 'imgs': {...}}"""
+    out, res = [], {"fonts": set(), "gs": {}, "imgs": set()}
+
+    def gs(fo, so=1, mult=False):
+        key = f"G{round(fo*100)}_{round(so*100)}{'m' if mult else ''}"
+        res["gs"][key] = f"<</ca {num(fo)}/CA {num(so)}{'/BM/Multiply' if mult else ''}>>"; out.append(f"/{key} gs")
+
+    def run(items):
+        for p in items:
+            out.append("q")
+            if "g" in p: out.append(nums(p["g"])+" cm"); run(p["items"])
+            elif "text" in p:
+                res["fonts"].add(p["font"]); gs(p.get("op", 1)); raw = clean(p["text"]).encode("cp1252", "replace").hex()
+                out.append(f"{nums(rgb(p['color']))} rg BT /{p['font']} {num(p['size'])} Tf 1 0 0 -1 {num(p['x'])} {num(p['y'])} Tm <{raw}> Tj ET")
+            elif "img" in p: res["imgs"].add(p["img"]); gs(p.get("op", 1)); out.append(f"{num(p['w'])} 0 0 {num(-p['h'])} 0 {num(p['h'])} cm /{p['img']} Do")
+            else:
+                f, s = p.get("fill"), p.get("stroke"); gs(p.get("fop", 1), p.get("op", 1), p.get("mul", False)); out.append(f"{0 if p.get('dash') and p['dash'][0] > .1 else 1} J 1 j"+(f" [{nums(p['dash'])}] 0 d" if p.get("dash") else ""))
+                if f: out.append(nums(rgb(f))+" rg")
+                if s: out.append(f"{nums(rgb(s))} RG {num(p['w'])} w")
+                out.append(" ".join("h" if c[0] == "Z" else nums(c[1:])+" "+{"M": "m", "L": "l", "C": "c"}[c[0]] for c in p["d"])); out.append("B" if f and s else "f" if f else "S" if s else "n")
+            out.append("Q")
+    run(ps)
+    return "\n".join(out), res
+
+
+# ---------------------------------------------------------------- drawing on screen
+def paint(qp, ps, imgs=None):
+    from PySide6.QtGui import QPainterPath, QPen, QColor, QTransform, QFont, QPainter
+    from PySide6.QtCore import Qt, QRectF, QPointF
+    for p in ps:
+        qp.save()
+        if "g" in p: qp.setTransform(QTransform(*p["g"]), True); paint(qp, p["items"], imgs)
+        elif "text" in p:
+            f = QFont("Arial"); f.setPixelSize(100); f.setBold("B" in p["font"]); f.setHintingPreference(QFont.PreferNoHinting)
+            qp.setOpacity(p.get("op", 1)); qp.setFont(f); qp.setPen(QColor(p["color"])); qp.translate(p["x"], p["y"]); s = p["size"]/100; qp.scale(s, s); qp.drawText(QPointF(0, 0), p["text"])
+        elif "img" in p:
+            if imgs and p["img"] in imgs: qp.setOpacity(p.get("op", 1)); qp.drawImage(QRectF(0, 0, p["w"], p["h"]), imgs[p["img"]])
+        else:
+            path = QPainterPath()
+            for c in p["d"]:
+                {"M": path.moveTo, "L": path.lineTo, "C": path.cubicTo, "Z": path.closeSubpath}[c[0]](*c[1:])
+            if p.get("mul"): qp.setCompositionMode(QPainter.CompositionMode_Multiply)
+            if p.get("fill"): col = QColor(p["fill"]); col.setAlphaF(p.get("fop", 1)); qp.fillPath(path, col)
+            if p.get("stroke"): col = QColor(p["stroke"]); col.setAlphaF(p.get("op", 1)); pen = QPen(col, p["w"], Qt.SolidLine, Qt.FlatCap if p.get("dash") and p["dash"][0] > .1 else Qt.RoundCap, Qt.RoundJoin); p.get("dash") and pen.setDashPattern([v/p["w"] for v in p["dash"]]); qp.strokePath(path, pen)
+        qp.restore()

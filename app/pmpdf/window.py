@@ -1,0 +1,1156 @@
+"""The main window: tool rail, document tabs, side panels and every command."""
+import copy, datetime, json, os, re, subprocess, sys, tempfile, time, uuid
+import fitz
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QProcess, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPainter, QPen, QPixmap, QShortcut, QTransform
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QStyle, QTabBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
+from . import geom as G, theme, __version__
+from .canvas import UNIT, View
+from .dialogs import COLORS, OrderBox, SignBox, Swatch, form, paper, settings, sure, tell
+from .engine import NAMES, Locked, Pdf, write_file
+from .frame import WIN, Frame
+from .icons import icon, logo
+from . import spell
+from .look import CARD, Cards, Float, face, rounded, sheet, tint_title
+
+APP = "Prime Mechanical PDF Editor"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PDFS = "PDF files (*.pdf)"
+ANY = "PDFs, pictures and Office files (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.docx *.doc *.rtf *.xlsx *.xls *.pptx *.ppt *.txt *.xps *.epub *.svg)"
+OFFICE = (".docx", ".doc", ".rtf", ".xlsx", ".xls", ".pptx", ".ppt")
+HOME = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.config"), APP)
+STYLE0 = {"color": "#e0232e", "op": 1, "width": 1.5, "size": 12, "fill": None}
+STYLES = {"highlight": {"color": "#ffd60a", "op": .5}, "underline": {"color": "#1b8a3a"}, "ink": {"color": "#12262b"}, "check": {"color": "#12262b"}, "note": {"color": "#f08c00"}, "text": {"color": "#111111"}, "count": {"color": "#1565c0"}, "length": {"color": "#1565c0"}, "perimeter": {"color": "#1565c0"}, "area": {"color": "#1565c0"}, "redact": {"color": "#000000"}, "cad": {"color": "#1f2f7a", "size": 11}}
+SAME = {"cad:line": "cad", "cad:poly": "cad", "cad:rect": "cad", "cad:circle": "cad", "cad:arc": "cad", "cad:duct": "cad", "cad:angle": "cad", "cross": "check", "dot": "check", "addtext": "text", "date": "text"}
+STAMPS = [("APPROVED", "#1b8a3a"), ("APPROVED AS NOTED", "#1b8a3a"), ("REVISE AND RESUBMIT", "#e0232e"), ("REJECTED", "#e0232e"), ("FOR REVIEW", "#1565c0"), ("FOR CONSTRUCTION", "#1565c0"), ("NOT FOR CONSTRUCTION", "#e0232e"), ("AS BUILT", "#1565c0"), ("FIELD VERIFY", "#f08c00"), ("RECEIVED", "#1565c0"), ("VOID", "#e0232e"), ("DRAFT", "#5b6b70"), ("CONFIDENTIAL", "#e0232e"), ("PAID", "#1b8a3a")]
+# (icon, label, command, tip) or None for a divider. "t:x" picks a tool, "m:x" opens a menu.
+T = {"hand": ("hand", "Hand", "t:hand", "Move the page (H)"), "select": ("select", "Select", "t:select", "Select text and markups, fill in fields (V)"), "blank": ("new", "Blank page", "insblank", "Add an empty sheet in any size")}
+TOOLS = {
+    "Home": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Type new words into the page"), T["blank"], ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("highlight", "Highlight", "t:highlight", "U"), ("cloud", "Cloud", "t:cloud", "C"), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), ("length", "Length", "t:length", "M"), None, ("sign", "Fill && sign", "m:sign", "Add your signature (G)"), ("merge", "Combine", "combine", "Join files into one PDF"), ("ocr", "OCR", "ocr", "Make scanned pages searchable"), ("word", "To Word", "to:word", "Save as a Word document"), ("excel", "To Excel", "to:excel", "Save as an Excel workbook that looks like the page")],
+    "Comment": [T["select"], T["hand"], None, ("highlight", "Highlight", "t:highlight", "U"), ("underline", "Underline", "t:underline", ""), ("strike", "Strikeout", "t:strike", ""), ("squiggly", "Squiggly", "t:squiggly", ""), None, ("cloud", "Cloud", "t:cloud", "C"), ("polycloud", "Free cloud", "t:polycloud", ""), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), None, ("pen", "Pencil", "t:pen", "P"), ("eraser", "Eraser", "t:eraser", "Rub out pencil lines"), ("line", "Line", "t:line", "L"), ("arrow", "Arrow", "t:arrow", "A"), ("rect", "Rectangle", "t:rect", "R"), ("ellipse", "Oval", "t:ellipse", "O"), ("polyline", "Polyline", "t:polyline", ""), ("polygon", "Polygon", "t:polygon", ""), None, ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
+    "Draw": [T["select"], T["hand"], ("scale", "Set scale", "scale", "Tell the program the drawing's scale"), None, ("line", "Line", "t:cad:line", "Click the start and the end, or type a length"), ("polyline", "Joined lines", "t:cad:poly", "Click each corner, press Enter to finish"), ("rect", "Box", "t:cad:rect", "Click two corners, or type a size such as 10' x 8'"), ("circle", "Circle", "t:cad:circle", "Click the center, then the edge, or type how wide it is"), ("arc", "Arc", "t:cad:arc", "Click the start, the end, then a point it passes through"), ("duct", "Duct", "t:cad:duct", "Two parallel lines, for ducts, walls and pipes"), ("offset", "Offset", "offset", "Copy what is selected at an exact distance"), None, ("length", "Dimension", "t:length", "Measure between two points (M)"), ("angle", "Angle", "t:cad:angle", "Click a leg, the corner, then the other leg"), ("perimeter", "Path", "t:perimeter", "Click each corner, double-click to finish"), ("area", "Area", "t:area", "Click each corner, double-click to finish"), ("count", "Count", "t:count", "Click each item, press Enter to finish"), None, ("compare", "Compare", "compare", "Show what changed between two versions"), ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
+    "Edit": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Type new words into the page"), ("replace", "Replace", "replace", "Find and replace words everywhere (Ctrl+H)"), ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("image", "Add picture", "addpic", ""), ("object", "Edit pictures", "t:object", "Replace, save or delete a picture in the page"), None, ("link", "Link", "t:linkbox", "Drag a box, then choose where it goes"), ("bookmark", "Bookmark", "addmark", "Add a bookmark to this page (Ctrl+B)"), ("attach", "Attach file", "attach", "")],
+    "Pages": [T["blank"], ("insert", "Insert file", "insfile", "Add pages from another file or a picture"), ("extract", "Extract", "extract", "Save pages as a new file"), ("split", "Split", "split", "Cut the file into several files"), ("replace", "Replace", "reppages", "Swap a page for one from another file"), ("copy", "Duplicate", "duplicate", ""), ("pages", "Move", "movepages", "Or drag pages in the Pages panel"), ("reverse", "Reverse", "reverse", "Turn the page order around"), ("trash", "Delete", "delpages", ""), None, ("rotL", "Rotate left", "rotL", ""), ("rotR", "Rotate right", "rotR", ""), ("crop", "Crop", "m:crop", ""), None, ("header", "Header", "header", "Header and footer"), ("bates", "Bates", "bates", "Number every page in order"), ("water", "Watermark", "watermark", ""), ("back", "Background", "background", ""), ("flatten", "Flatten", "flatten", "Make markups and fields part of the page")],
+    "Form": [T["select"], ("fields", "Edit fields", "t:fields", "Move, resize, rename or delete fields"), ("detect", "Find fields", "detect", "Turn blank lines and boxes into fields"), None, ("field", "Text field", "t:f:text", ""), ("cbox", "Check box", "t:f:check", ""), ("radio", "Radio button", "t:f:radio", ""), ("drop", "Drop-down", "t:f:combo", ""), ("listbox", "List", "t:f:list", ""), ("date", "Date", "t:f:date", ""), ("button", "Button", "t:f:button", ""), ("signfield", "Signature", "t:f:sign", ""), None, ("reset", "Clear form", "reset", ""), ("import", "Import data", "importform", ""), ("export", "Export data", "exportform", ""), ("sheet", "To sheet", "formsheet", "Collect many filled forms into one spreadsheet")],
+    "Protect": [("sign", "Signature", "m:sign", "Add your drawn or typed signature (G)"), ("cert", "Certify sign", "certsign", "Sign with a digital ID, so changes can be detected"), ("check", "Check", "checksign", "Check the signatures in this file"), None, ("lock", "Password", "password", ""), ("unlock", "Unlock", "nopassword", "Take the password off"), None, ("redact", "Redact", "t:redact", "Mark what must be removed for good"), ("find", "Find && mark", "redactfind", "Mark every place a word appears"), ("trash", "Apply", "redactgo", "Remove everything that is marked"), ("broom", "Clean file", "sanitize", "Remove hidden information")],
+    "Convert": [("word", "To Word", "to:word", ""), ("excel", "To Excel", "to:excel", "A workbook that looks like the page"), ("ppt", "PowerPoint", "to:ppt", ""), ("pics", "To pictures", "to:images", ""), ("txt", "To text", "to:text", ""), None, ("ocr", "OCR", "ocr", "Make scanned pages searchable"), ("shrink", "Reduce size", "shrink", "Make the file smaller"), None, ("new", "Blank PDF", "new", "Ctrl+N"), ("frompdf", "From files", "fromfiles", "Make a PDF from pictures, Word, Excel or PowerPoint files"), ("clip", "Clipboard", "fromclip", "Make a PDF from a copied picture"), ("merge", "Combine", "combine", "Join files into one PDF")],
+    "View": [T["select"], T["hand"], ("zoom", "Zoom box", "t:zoombox", "Drag a box to zoom in (Z)"), ("snap", "Snapshot", "t:snap", "Copy part of a page as a picture"), None, ("fit", "Fit page", "fit:page", "Ctrl+0"), ("width", "Fit width", "fit:width", "Ctrl+2"), ("one", "Actual size", "actual", "Ctrl+1"), None, ("one", "Single page", "v:one", ""), ("scroll", "Scrolling", "v:scroll", ""), ("two", "Two pages", "v:two", ""), ("twoscroll", "Two, scroll", "v:twoscroll", ""), None, ("compare", "Compare", "compare", "Show what changed between two versions"), ("full", "Full screen", "full", "F11")],
+}
+RAILC, RAILON = ("icon", "accent"), ("accent", "accent")
+KEYS = {"V": "select", "H": "hand", "Z": "zoombox", "E": "edit", "U": "highlight", "C": "cloud", "Q": "callout", "N": "note", "T": "text", "R": "rect", "O": "ellipse", "L": "line", "A": "arrow", "P": "pen", "M": "length"}
+HINT = {"cad:line": "Click the start, then the end. Or type a length such as 12' 6\" and press Enter.", "cad:poly": "Click each corner, or type each length. Press Enter to finish.", "cad:rect": "Click two corners, or type a size such as 10' x 8'.", "cad:circle": "Click the center, then the edge. Or type how wide it is.", "cad:arc": "Click the start, the end, then a point it passes through.", "cad:duct": "Click along the middle of the duct. Press Enter to finish.", "cad:angle": "Click one leg, the corner, then the other leg.", "edit": "Click any words to change them. The old words are removed from the file.", "polyline": "Click each point. Double-click or press Enter to finish.", "polygon": "Click each corner. Double-click or press Enter to finish.", "polycloud": "Click each corner. Double-click or press Enter to finish.", "perimeter": "Click each corner. Double-click or press Enter to finish.", "area": "Click each corner. Double-click or press Enter to finish.", "count": "Click each item. Press Enter when done.", "callout": "Press on the thing you are pointing at, then drag to where the words go.", "redact": "Drag over words or areas to mark them, then press Apply on the Protect tab.", "fields": "Drag fields to move them. Double-click one to change it. Press Delete to remove it.", "object": "Click a picture to replace, save or delete it.", "crop": "Drag a box around the part to keep.", "linkbox": "Drag a box where the link should be.", "snap": "Drag a box to copy that part as a picture.", "text": "Click or drag where the words should go.", "addtext": "Click where the words should start.", "picture": "Click where the picture should go.", "ink": "Click where the signature should go.", "stamp": "Click where the stamp should go.", "date": "Click where the date should go.", "eraser": "Drag over pencil lines to remove them."}
+
+
+def ranges(s, n):
+    """'1-3, 7' -> [0, 1, 2, 6]; None when it can't be read."""
+    out = []
+    if s.strip().lower() in ("", "all"): return list(range(n))
+    for p in s.replace(";", ",").split(","):
+        m = re.fullmatch(r"\s*(\d+)\s*(?:(?:-|to)\s*(\d+|end)?)?\s*", p.lower())
+        if not m: return None
+        a = int(m[1]); b = n if m[2] == "end" or (not m[2] and "-" in p) else int(m[2] or a)
+        if not 1 <= a <= n or not 1 <= b <= n: return None
+        out += range(a-1, b) if a <= b else range(a-1, b-2, -1)
+    return list(dict.fromkeys(out))
+
+
+def say(ns):
+    out = []
+    for n in sorted(ns):
+        if out and out[-1][1] == n-1: out[-1][1] = n
+        else: out.append([n, n])
+    return ", ".join(str(a+1) if a == b else f"{a+1}-{b+1}" for a, b in out)
+
+
+def on_paper(path):
+    """The company logo. A dark theme gets a white card behind it, so the blue stays readable."""
+    pm = QPixmap(path).scaledToWidth(900, Qt.SmoothTransformation); dark = QColor(theme.C["card"]).lightness() < 128; m = 54 if dark else 0; o = QPixmap(pm.width()+2*m, pm.height()+2*m); o.fill(Qt.transparent); q = QPainter(o); q.setRenderHint(QPainter.Antialiasing); q.setPen(Qt.NoPen); q.setBrush(Qt.white); dark and q.drawRoundedRect(o.rect(), 36, 36); q.drawPixmap(m, m, pm); q.end(); o.setDevicePixelRatio(3); return o
+
+
+class Rail(QScrollArea):
+    """One tab's tools, one under the other."""
+    def __init__(self, win, items):
+        super().__init__(); self.setWidgetResizable(True); self.setFrameShape(QFrame.NoFrame); self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(8, 8, 8, 8); v.setSpacing(1); self.bs = []; self.setWidget(w)
+        for it in items:
+            if it is None: l = QFrame(objectName="rule"); l.setFixedHeight(1); v.addSpacing(6); v.addWidget(l); v.addSpacing(6)
+            else: b = win.button(*it); v.addWidget(b); self.bs.append((b, it[1]))
+        v.addStretch()
+    def wide(self, on): [b.setText("  "+t if on else "") for b, t in self.bs]
+
+
+class Doc(QWidget):
+    """An open file."""
+    def __init__(self, win, pdf): super().__init__(); self.pdf = pdf; l = QVBoxLayout(self); l.setContentsMargins(0, 0, 0, 0); self.view = View(pdf, win); l.addWidget(self.view); self.tok = uuid.uuid4().hex[:10]; self.saved_rev = -1; self.sigs = None
+
+
+class Window(QMainWindow):
+    win = None
+    def __init__(self, home=HOME):
+        super().__init__(); self.home = home; os.makedirs(os.path.join(home, "recovery"), exist_ok=True); self.cfg = {"name": "", "styles": {}, "recent": [], "stay": False, "signs": {}, "stamps": [], "ids": []}
+        try: self.cfg.update(json.load(open(os.path.join(home, "settings.json"), encoding="utf-8")))
+        except Exception: pass
+        theme.use(self.cfg.get("theme")); self.win = Frame(self) if WIN or os.environ.get("PM_FRAME") else None; spell.S.setup(home, self.cfg.get("spell", True), self.cfg.get("caps", False)); self.dyed = []; self.hinted = ""; self.place = None; self.slim = None; self.jobs = []; self.tools = {}; self.setWindowTitle(APP); self.setWindowIcon(logo()); self.setStyleSheet(sheet()); self.resize(1360, 860); self.setMinimumSize(1100 if self.win else 1030, 600); self.build(); self.keys(); QTimer(self, timeout=self.recover_save, interval=45000).start(); self.sync()
+
+    # ------------------------------------------------------------ building the window
+    def button(self, ic, label, cmd, tip=""):
+        b = QPushButton("  "+label, objectName="tool"); self.dye(lambda: b.setIcon(icon(ic, 20, *RAILC, on=RAILON))); b.setIconSize(QSize(20, 20)); b.setFixedHeight(32); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); t = label.replace("&&", "&"); b.setAccessibleName(t); b.setToolTip(t+(f" ({tip})" if tip and len(tip) < 9 else f". {tip}" if tip else ""))
+        if cmd.startswith("t:"): b.setCheckable(True); self.tools.setdefault(cmd[2:], []).append(b)
+        if cmd.startswith("v:"): b.setCheckable(True); self.tools.setdefault(cmd, []).append(b)
+        if cmd.startswith("m:"): b.clicked.connect(lambda: self.menu_for(cmd[2:]).exec(b.mapToGlobal(QPoint(b.width()+6, 0))))
+        else: b.clicked.connect(lambda: self.run(cmd))
+        return b
+    def dye(self, f): f(); self.dyed.append(f)
+    def recolor(self):
+        """Put the chosen theme on everything that is already on the screen."""
+        theme.use(self.cfg.get("theme")); keep = []
+        for f in self.dyed:
+            try: f(); keep.append(f)
+            except RuntimeError: pass  # that button is gone
+        self.dyed = keep; self.setStyleSheet(sheet()); tint_title(self); self.slim = None; self.fill_recent(); self.sync()
+        if self.doc: self.fill_panel(); self.fill_marks(); self.tq.start(20)
+        [QWidget.update(w) for w in self.findChildren(QWidget)]; self.view and self.view.viewport().update()
+    def flat(self, ic, tip, f, ink="icon", size=20, check=False, accent="accent", on=None):
+        b = QToolButton(); self.dye(lambda: b.setIcon(icon(ic, size, ink, accent, on=on))); b.setIconSize(QSize(size, size)); b.setToolTip(tip); b.setAccessibleName(tip); b.setFocusPolicy(Qt.NoFocus); b.setCheckable(check); b.clicked.connect(lambda: f()); return b
+    def drop(self, b, k, right=False): m = self.menu_for(k); m.exec(b.mapToGlobal(QPoint(b.width()-m.sizeHint().width() if right else 0, b.height()+5)))
+    def build(self):
+        root = QWidget(); self.setCentralWidget(root); v = QVBoxLayout(root); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0); white = lambda ic, tip, f: self.flat(ic, tip, f, "barink", accent="barink")
+        # the top bar: file, tabs, and the few buttons that are always needed
+        top = QWidget(objectName="top"); top.setFixedHeight(54); h = QHBoxLayout(top); h.setContentsMargins(12, 0, 0 if self.win else 12, 0); h.setSpacing(3); self.mark = QLabel(); self.mark.setPixmap(logo().pixmap(QSize(30, 30), self.devicePixelRatioF())); h.addWidget(self.mark); h.addSpacing(4); f = QToolButton(objectName="file"); f.setText("File"); self.dye(lambda: f.setIcon(icon("down", 16, "barink"))); f.setIconSize(QSize(16, 16)); f.setToolButtonStyle(Qt.ToolButtonTextBesideIcon); f.setLayoutDirection(Qt.RightToLeft); f.clicked.connect(lambda: self.drop(f, "file")); h.addWidget(f); self.b_open = white("open", "Open (Ctrl+O)", lambda: self.run("open")); h.addWidget(self.b_open); h.addStretch(1); self.tabs = {}; self.modes = QWidget(); mh = QHBoxLayout(self.modes); mh.setContentsMargins(0, 0, 0, 0); mh.setSpacing(0); self.stack = QStackedWidget(); h.addWidget(self.modes)
+        for name, items in TOOLS.items(): b = QToolButton(objectName="mode"); b.setText(name); b.setCheckable(True); b.setAutoExclusive(True); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(lambda _=0, n=name: self.show_tab(n)); b.setFixedHeight(54); mh.addWidget(b); self.tabs[name] = b; self.stack.addWidget(Rail(self, items))
+        h.addStretch(1); self.b_undo, self.b_redo = white("undo", "Undo (Ctrl+Z)", lambda: self.run("undo")), white("redo", "Redo (Ctrl+Y)", lambda: self.run("redo")); self.b_find = white("find", "Find in this PDF (Ctrl+F)", lambda: self.show_find(self.finder.isHidden())); self.b_print = white("print", "Print (Ctrl+P)", lambda: self.run("print")); self.railb = {}; self.b_panel = white("panel", "Show or hide the left panel", lambda: self.show_panel(self.key(), True)); self.b_side = white("side", "Show or hide comments", lambda: self.show_panel("marks", True)); self.b_gear = white("gear", "Settings and colors", lambda: self.run("settings")); hb = white("help", "Help", lambda: self.drop(hb, "help", True))
+        for b in (self.b_undo, self.b_redo, self.b_find, self.b_print, self.b_panel, self.b_side, self.b_gear, hb): h.addWidget(b)
+        h.addSpacing(6); g = QHBoxLayout(); g.setSpacing(0); self.b_save = QPushButton("Save", objectName="save"); self.b_save.setToolTip("Save (Ctrl+S)"); self.b_save.setFocusPolicy(Qt.NoFocus); self.b_save.setFixedSize(72, 36); self.b_save.clicked.connect(lambda: self.run("save")); self.b_more = QToolButton(objectName="more"); self.dye(lambda: self.b_more.setIcon(icon("down", 18, "onsave"))); self.b_more.setIconSize(QSize(18, 18)); self.b_more.setFixedHeight(36); self.b_more.setToolTip("More ways to save"); self.b_more.setFocusPolicy(Qt.NoFocus); self.b_more.clicked.connect(lambda: self.drop(self.b_more, "save", True)); g.addWidget(self.b_save); g.addWidget(self.b_more); h.addLayout(g); v.addWidget(top)
+        if self.win: h.addSpacing(10); [(b.setFixedHeight(53), h.addWidget(b, 0, Qt.AlignTop)) for b in (self.win.min, self.win.max, self.win.shut)]; self.win.bars.append(top)
+        # tools down the left, then the open files, panels and page
+        mid = QHBoxLayout(); mid.setContentsMargins(0, 0, 0, 0); mid.setSpacing(0); v.addLayout(mid, 1); self.rail = QWidget(objectName="rail"); l = QVBoxLayout(self.rail); l.setContentsMargins(0, 0, 0, 6); l.setSpacing(0); l.addWidget(self.stack, 1); self.b_slim = QPushButton(objectName="tool"); self.b_slim.setIconSize(QSize(20, 20)); self.b_slim.setFixedHeight(32); self.b_slim.setFocusPolicy(Qt.NoFocus); self.b_slim.clicked.connect(self.flip_rail); k = QHBoxLayout(); k.setContentsMargins(8, 4, 8, 0); k.addWidget(self.b_slim); l.addLayout(k); mid.addWidget(self.rail); col = QVBoxLayout(); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(0); mid.addLayout(col, 1)
+        self.docs = QWidget(objectName="docs"); self.win and self.win.bars.append(self.docs); h = QHBoxLayout(self.docs); h.setContentsMargins(6, 0, 8, 0); h.setSpacing(2); self.bar = QTabBar(); self.bar.setExpanding(False); self.bar.setTabsClosable(False); self.bar.setMovable(False); self.bar.setElideMode(Qt.ElideMiddle); self.bar.setDrawBase(False); self.bar.setFocusPolicy(Qt.NoFocus); self.bar.setIconSize(QSize(17, 17)); self.bar.addTab("Start"); self.dye(lambda: self.bar.setTabIcon(0, icon("house", 17))); self.bar.currentChanged.connect(self.show_doc); self.bar.tabCloseRequested.connect(self.close_doc); h.addWidget(self.bar); nb = self.flat("add", "New or open", lambda: self.drop(nb, "new"), size=17); h.addWidget(nb, 0, Qt.AlignVCenter); h.addStretch(1); col.addWidget(self.docs)
+        self.split = QSplitter(); self.split.setHandleWidth(3); self.split.setChildrenCollapsible(False); col.addWidget(self.split, 1); self.panel = QWidget(objectName="panel"); self.panel.setAttribute(Qt.WA_StyledBackground); self.panel.setMinimumWidth(216); self.stage = QWidget(); sl = QVBoxLayout(self.stage); sl.setContentsMargins(0, 0, 0, 0); self.body = QStackedWidget(); sl.addWidget(self.body); self.side = QWidget(objectName="side"); self.side.setAttribute(Qt.WA_StyledBackground); self.side.setMinimumWidth(230); [self.split.addWidget(w) for w in (self.panel, self.stage, self.side)]; self.split.setStretchFactor(1, 1); self.split.setSizes([232, 1000, 280])
+        self.build_panels(); self.build_start(); self.body.addWidget(self.start); self.build_floats(); self.stage.installEventFilter(self)
+        self.toast = QLabel(root, objectName="toast"); self.toast.setWordWrap(True); self.toast.hide(); self.tt = QTimer(self, singleShot=True, timeout=self.toast.hide); self.setAcceptDrops(True); self.show_tab("Home"); self.fit_rail()
+    def key(self): return next(k for k, w in self.pi.items() if w is self.pstack.currentWidget())
+    def flip_rail(self): self.cfg["slim"] = not self.slim; self.fit_rail()
+    def fit_rail(self):
+        """Labels show when there is room, and the choice made with the arrow wins."""
+        slim = self.cfg.get("slim", None); slim = self.width() < 1180 if slim is None else slim
+        if slim != self.slim: self.slim = slim; self.rail.setFixedWidth(54 if slim else 158); [self.stack.widget(i).wide(not slim) for i in range(self.stack.count())]; self.b_slim.setText("" if slim else "  Hide labels"); self.b_slim.setToolTip("Show labels" if slim else "Hide labels"); self.b_slim.setIcon(icon("wider" if slim else "narrower", 20, "dim", "dim"))
+        room = self.width()-(148 if self.win else 0); tight = room < 1240; self.mark.setVisible(not tight); self.b_open.setVisible(not tight); small = room < 1130; self.b_print.setVisible(bool(self.doc) and not small); self.b_gear.setVisible(not small); fm = QFontMetrics(face(15, QFont.Medium)); [b.setFixedWidth(fm.horizontalAdvance(b.text())+(14 if small else 20 if tight else 28)) for b in self.tabs.values()]
+    def resizeEvent(self, e): super().resizeEvent(e); hasattr(self, "toast") and self.fit_rail()
+    def showEvent(self, e): super().showEvent(e); self.win and self.win.changed(); tint_title(self)
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.WindowStateChange and self.win: self.win.changed()
+    def nativeEvent(self, kind, message):
+        if self.win and WIN and getattr(self, "toast", None) is not None:
+            try: a = self.win.native(message)
+            except Exception as e: self.win = None; self.log(e); a = None
+            if a: return a
+        return False, 0
+    def build_floats(self):
+        """Bars that float over the page: tool options on top, find on the right, page and zoom at the bottom."""
+        bit = lambda: (lambda f: (f.setFixedSize(1, 22), f)[1])(QFrame(objectName="bit"))
+        self.build_opts(); self.finder = Float(self.stage, "finder"); h = self.finder.row; self.find = QLineEdit(); self.find.setPlaceholderText("Find in this PDF"); self.find.returnPressed.connect(self.do_find); h.addWidget(self.find); self.found = QLabel(objectName="dim"); h.addWidget(self.found); [h.addWidget(self.flat(ic, tip, lambda k=k: self.step_hit(k))) for ic, tip, k in (("left", "Previous match (Shift+F3)", -1), ("right", "Next match (F3)", 1))]; h.addWidget(self.flat("close", "Close", lambda: self.show_find(False))); self.finder.hide(); self.find.installEventFilter(self)
+        self.foot = Float(self.stage, "zoom"); h = self.foot.row; go = lambda f: (lambda: self.view and self.view.go(f())); step = lambda: 2 if "two" in self.view.mode else 1; h.addWidget(self.flat("first", "First page", go(lambda: 0))); h.addWidget(self.flat("left", "Previous page", go(lambda: self.view.cur-step()))); self.pno = QLineEdit(); self.pno.setFixedWidth(46); self.pno.setAlignment(Qt.AlignCenter); self.pno.returnPressed.connect(lambda: self.view and self.pno.text().strip().isdigit() and (self.view.go(int(self.pno.text())-1), self.view.setFocus())); h.addWidget(self.pno); self.pof = QLabel(); h.addWidget(self.pof); h.addWidget(self.flat("right", "Next page", go(lambda: self.view.cur+step()))); h.addWidget(self.flat("last", "Last page", go(lambda: 9**9))); h.addWidget(bit())
+        h.addWidget(self.flat("minus", "Zoom out (Ctrl+-)", lambda: self.view and self.view.set_zoom(self.view.z/1.2))); self.zl = QToolButton(); self.zl.setMinimumWidth(54); self.zl.setToolTip("Choose a zoom"); self.zl.clicked.connect(self.zoom_menu); h.addWidget(self.zl); h.addWidget(self.flat("add", "Zoom in (Ctrl++)", lambda: self.view and self.view.set_zoom(self.view.z*1.2)))
+        for t, tip, c in (("Width", "Fit width (Ctrl+2)", "fit:width"), ("Page", "Fit page (Ctrl+0)", "fit:page")): b = QToolButton(); b.setText(t); b.setToolTip(tip); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=0, c=c: self.run(c)); h.addWidget(b)
+        self.b_view = self.flat("scroll", "Page layout", lambda: self.menu_for("view").exec(self.b_view.mapToGlobal(QPoint(0, -self.menu_for("view").sizeHint().height()-8)))); h.addWidget(self.b_view); self.bit = bit(); h.addWidget(self.bit); self.pinfo = QLabel(objectName="dim"); h.addWidget(self.pinfo)
+        self.jobbar = Float(self.stage, "opts"); h = self.jobbar.row; h.setSpacing(10); self.status = QLabel(); h.addWidget(self.status); self.prog = QProgressBar(); self.prog.setFixedSize(170, 8); self.prog.setTextVisible(False); h.addWidget(self.prog); self.stopb = QToolButton(); self.stopb.setText("Stop"); self.stopb.clicked.connect(self.stop_job); h.addWidget(self.stopb); self.jobbar.hide(); self.foot.hide(); self.opts.hide(); self.opts2.hide()
+    def working(self, text): self.status.setText(text); self.prog.setMaximum(0); self.stopb.setVisible(bool(self.jobs)); self.jobbar.show(); self.put_floats()
+    def put_floats(self):
+        w, h = self.stage.width(), self.stage.height(); shown = [f for f in (self.opts, self.opts2, self.finder, self.foot, self.jobbar) if not f.isHidden()]; self.bit.setVisible(w > 640); self.pinfo.setVisible(w > 640)
+        for b in (self.cust, self.o["size"][0], self.o["op"][0], self.fillb, *self.cols[:2:-1]):  # a narrow window drops the least needed options
+            if self.opts not in shown or self.opts.row.sizeHint().width() <= w+16: break
+            b.hide(); self.opts.row.invalidate()
+        for f in shown: f.row.activate(); f.adjustSize(); f.raise_()
+        ow, fw = self.opts.width() if self.opts in shown else 0, self.finder.width() if self.finder in shown else 0; self.opts.move((w-ow)//2, 0); self.opts2.move(max(-8, (w-self.opts2.width())//2), 44 if ow else 0); clash = ow and (w+ow)//2 > w-fw; self.finder.move(w-fw-10, 50 if clash else 0); self.foot.move((w-self.foot.width())//2, h-self.foot.height()-4); self.jobbar.move((w-self.jobbar.width())//2, h-self.jobbar.height()-(56 if self.foot in shown else 6))
+    def show_find(self, on):
+        if on and not self.doc: self.say("Open a PDF first."); return
+        self.finder.setVisible(on); self.put_floats()
+        if on: self.find.setFocus(); self.find.selectAll()
+        elif self.view: self.view.hits = []; self.view.found = ""; self.found.setText(""); self.view.viewport().update(); self.view.setFocus()
+    def build_opts(self):
+        self.opts = Float(self.stage, "opts"); self.opts2 = Float(self.stage, "opts"); h = self.opts.row; self.hint = QLabel(objectName="hint"); self.o = {}; self.cols = []
+        for c in COLORS: b = Swatch(c); b.setObjectName("dot"); b.clicked.disconnect(); b.setCheckable(True); b.setToolTip("Use this color"); b.clicked.connect(lambda _=0, c=c: self.set_opt("color", c)); h.addWidget(b); self.cols.append(b)
+        self.cust = QToolButton(); self.cust.setText("More"); self.cust.setToolTip("Any color"); self.cust.clicked.connect(self.any_color); h.addWidget(self.cust)
+        def box(key, label, lo, hi, suf=""): w = QWidget(); l = QHBoxLayout(w); l.setContentsMargins(8, 0, 2, 0); l.setSpacing(6); l.addWidget(QLabel(label)); s = QSpinBox(); s.setRange(lo, hi); s.setSuffix(suf); s.setFocusPolicy(Qt.ClickFocus); s.setFixedWidth(82 if suf else 66); s.valueChanged.connect(lambda v: self.set_opt(key, v)); l.addWidget(s); h.addWidget(w); self.o[key] = (w, s)
+        box("width", "Line", 1, 40); box("size", "Text size", 4, 200); box("op", "Strength", 10, 100, " %"); self.dash = QComboBox(); [self.dash.addItem(t, k) for t, k in (("Solid", None), ("Dashed", "dash"), ("Dotted", "dot"), ("Center line", "center"))]; self.dimb = QComboBox(); [self.dimb.addItem(t, k) for t, k in (("Size above", "above"), ("Size below", "below"), ("Size on line", "on"), ("No size", "off"))]
+        for b, k, tip in ((self.dash, "dash", "Line style"), (self.dimb, "dim", "Where the size is written")): b.setFocusPolicy(Qt.NoFocus); b.setToolTip(tip); b.setFixedWidth(112); b.activated.connect(lambda _, b=b, k=k: self.set_opt(k, b.currentData())); self.opts2.row.addWidget(b); self.opts2.row.addSpacing(6)
+        self.wideb = QWidget(); l = QHBoxLayout(self.wideb); l.setContentsMargins(8, 0, 2, 0); l.setSpacing(6); l.addWidget(QLabel("Width")); self.wide = QLineEdit(self.cfg.get("duct", '24"')); self.wide.setFixedWidth(64); self.wide.editingFinished.connect(self.set_duct); l.addWidget(self.wide); self.opts2.row.addWidget(self.wideb)
+        self.fillb = QCheckBox("Fill"); self.fillb.setFocusPolicy(Qt.NoFocus); self.fillb.clicked.connect(lambda v: self.set_opt("fill", v)); h.addSpacing(6); h.addWidget(self.fillb); self.stay = QCheckBox("Keep tool on"); self.stay.setToolTip("Stay on this tool after each markup"); self.stay.setChecked(self.cfg["stay"]); self.stay.setFocusPolicy(Qt.NoFocus); self.stay.clicked.connect(lambda v: self.cfg.update(stay=v)); h.addWidget(self.stay)
+        self.snapb, self.gridb = QCheckBox("Snap"), QCheckBox("Grid")
+        for b, k, tip, d in ((self.snapb, "snap", "Lock onto corners and lines, and keep sizes even. Hold Alt to skip it.", True), (self.gridb, "grid", "Show a grid drawn to scale", False)): b.setToolTip(tip); b.setChecked(self.cfg.get(k, d)); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda v, k=k: (self.cfg.update({k: v}), self.view and self.view.viewport().update())); self.opts2.row.addWidget(b)
+        self.opts2.row.addWidget(self.hint); self.opts2.hide()
+    def head(self, title, *acts):
+        w = QWidget(objectName="pbar"); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 6, 0); h.setSpacing(0); l = QLabel(title, objectName="title"); h.addWidget(l, 1)
+        for ic, tip, f in acts: h.addWidget(self.flat(ic, tip, f, "icon", 18, accent="icon"))
+        return w
+    def build_panels(self):
+        self.pi = {}; o = QVBoxLayout(self.panel); o.setContentsMargins(0, 0, 1, 0); o.setSpacing(0); keys = QWidget(objectName="keys"); kh = QHBoxLayout(keys); kh.setContentsMargins(4, 0, 4, 0); kh.setSpacing(0); self.pstack = QStackedWidget(); o.addWidget(keys); o.addWidget(self.pstack, 1); so = QVBoxLayout(self.side); so.setContentsMargins(1, 0, 0, 0); so.setSpacing(0)
+        for key, ic, tip in (("pages", "pages", "Pages"), ("toc", "bookmark", "Bookmarks"), ("search", "find", "Search results"), ("fields", "fields", "Form fields"), ("sigs", "cert", "Signatures"), ("files", "attach", "Attached files"), ("layers", "layers", "Layers")): b = self.flat(ic, tip, lambda k=key: self.show_panel(k), "dim", 19, True, "dim", ("accent", "accent")); b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); kh.addWidget(b, 1); self.railb[key] = b
+        def page(key, title, w, *acts, extra=None):
+            p = QWidget(); v = QVBoxLayout(p); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0); v.addWidget(self.head(title, *acts)); extra and v.addWidget(extra); v.addWidget(w, 1)
+            if key == "marks": so.addWidget(p)
+            else: self.pi[key] = p; self.pstack.addWidget(p)
+        b = QPixmap(304, 304); b.fill(Qt.transparent); b.setDevicePixelRatio(2); self.blank = QIcon(b)
+        self.thumbs = QListWidget(objectName="thumbs"); t = self.thumbs; t.setViewMode(QListView.IconMode); t.setResizeMode(QListView.Adjust); t.setMovement(QListView.Static); t.setDragEnabled(True); t.setAcceptDrops(True); t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); t.setIconSize(QSize(152, 152)); t.setGridSize(QSize(172, 188)); t.setSelectionMode(QAbstractItemView.ExtendedSelection); t.setDragDropMode(QAbstractItemView.InternalMove); t.setDefaultDropAction(Qt.MoveAction); t.itemClicked.connect(lambda i: self.view and self.view.go(i.data(Qt.UserRole))); t.verticalScrollBar().valueChanged.connect(lambda: self.tq.start(20)); t.setContextMenuPolicy(Qt.CustomContextMenu); t.customContextMenuRequested.connect(lambda p: self.menu_for("pages").exec(t.mapToGlobal(p))); self.tq = QTimer(self, singleShot=True, timeout=self.draw_thumbs); t.dropEvent = self.drop_thumbs; t.viewport().installEventFilter(self); page("pages", "Pages", t, ("insert", "Add pages", lambda: self.menu_for("insert").exec(self.cursor().pos())), ("rotR", "Rotate right", lambda: self.run("rotR")), ("trash", "Delete pages", lambda: self.run("delpages")))
+        self.toc = QTreeWidget(); self.toc.setHeaderHidden(True); self.toc.itemClicked.connect(lambda i: self.view and i.data(0, Qt.UserRole)[1] > 0 and self.view.go(i.data(0, Qt.UserRole)[1]-1, 0)); self.toc.setContextMenuPolicy(Qt.CustomContextMenu); self.toc.customContextMenuRequested.connect(self.toc_menu); page("toc", "Bookmarks", self.toc, ("add", "Add a bookmark here", lambda: self.run("addmark")), ("edit", "Rename", lambda: self.toc_edit("name")), ("trash", "Delete bookmark", lambda: self.toc_edit("del")))
+        self.mlist = QListWidget(); self.mlist.setWordWrap(True); self.mlist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.mlist.itemClicked.connect(self.to_mark); self.mlist.itemDoubleClicked.connect(lambda i: self.comment(*self.mark_of(i))); self.mfilter = QLineEdit(); self.mfilter.setPlaceholderText("Filter comments"); self.mfilter.textChanged.connect(lambda: self.fill_marks()); fb = QWidget(); fl = QHBoxLayout(fb); fl.setContentsMargins(12, 0, 12, 8); fl.addWidget(self.mfilter); self.mcards = Cards(self.mlist, True); self.mcards.trash.connect(self.drop_mark); self.mlist.setItemDelegate(self.mcards); self.mlist.setResizeMode(QListView.Adjust); self.mlist.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel); self.mt = QTimer(self, singleShot=True, timeout=self.fill_marks); page("marks", "Comments", self.mlist, ("sheet", "Export list to a spreadsheet", lambda: self.run("csv")), extra=fb)
+        self.slist = QListWidget(); self.slist.setWordWrap(True); self.slist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.slist.itemClicked.connect(lambda i: self.show_hit(i.data(Qt.UserRole))); page("search", "Search results", self.slist)
+        self.flist = QListWidget(); self.flist.itemClicked.connect(lambda i: (lambda d: self.view.show_box(d[0], d[1]))(i.data(Qt.UserRole))); page("fields", "Form fields", self.flist); self.glist = QListWidget(); self.glist.setWordWrap(True); self.glist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); page("sigs", "Signatures", self.glist, ("check", "Check signatures", lambda: self.run("checksign")))
+        self.alist = QListWidget(); self.alist.itemDoubleClicked.connect(lambda i: self.save_attachment(i.text())); page("files", "Attached files", self.alist, ("add", "Attach a file", lambda: self.run("attach")), ("save", "Save a copy", lambda: self.alist.currentItem() and self.save_attachment(self.alist.currentItem().text())), ("trash", "Remove", self.del_attachment)); self.llist = QListWidget(); self.llist.itemChanged.connect(self.toggle_layer); page("layers", "Layers", self.llist)
+    def build_start(self):
+        self.start = QScrollArea(objectName="start"); self.start.setWidgetResizable(True); self.start.setFrameShape(QFrame.NoFrame); box = QWidget(objectName="startin"); self.start.setWidget(box); oh = QHBoxLayout(box); oh.setContentsMargins(36, 0, 36, 0); oh.addStretch(1); inner = QWidget(objectName="startin"); inner.setMaximumWidth(1060); oh.addWidget(inner, 30); oh.addStretch(1); o = QVBoxLayout(inner); o.setContentsMargins(0, 44, 0, 28); o.setSpacing(16)
+        l = QLabel(); self.dye(lambda: l.setPixmap(on_paper(os.path.join(ROOT, "logo.png")))); o.addWidget(l); o.addSpacing(6); o.addWidget(QLabel("What would you like to work on?", objectName="hello")); b = QLabel("Open a PDF to mark it up, fill it in, sign it or change it. You can also drop a file anywhere in this window.", objectName="sub"); b.setWordWrap(True); o.addWidget(b); o.addSpacing(8); g = QGridLayout(); g.setSpacing(14); o.addLayout(g)
+        for n, (ic, name, sub, c) in enumerate((("open", "Open a PDF", "Pick a file on this PC", "open"), ("new", "New blank PDF", "Letter, 11 × 17, 24 × 36 or any size", "new"), ("frompdf", "Make a PDF from files", "Pictures, Word, Excel or PowerPoint", "fromfiles"), ("merge", "Combine files", "Join several files into one PDF", "combine"), ("compare", "Compare two versions", "See what changed on a drawing", "compare"), ("length", "Try the sample drawing", "A plan and a form to practice on", "sample"))):
+            b = QPushButton(objectName="card"); b.setMinimumHeight(88); b.setCursor(Qt.PointingHandCursor); b.setAccessibleName(name); h = QHBoxLayout(b); h.setContentsMargins(18, 14, 16, 14); h.setSpacing(15); q = QLabel(objectName="badge"); q.setFixedSize(48, 48); q.setAlignment(Qt.AlignCenter); self.dye(lambda q=q, ic=ic: q.setPixmap(icon(ic, 26).pixmap(QSize(26, 26), max(2, self.devicePixelRatioF())))); h.addWidget(q); t = QVBoxLayout(); t.setSpacing(1); t.addStretch(); t.addWidget(QLabel(name, objectName="ct")); x = QLabel(sub, objectName="cs"); x.setWordWrap(True); t.addWidget(x); t.addStretch(); h.addLayout(t, 1); [k.setAttribute(Qt.WA_TransparentForMouseEvents) for k in b.findChildren(QLabel)]; b.clicked.connect(lambda _=0, c=c: self.run(c)); g.addWidget(b, n//3, n%3)
+        [g.setColumnStretch(i, 1) for i in range(3)]; o.addSpacing(12); o.addWidget(QLabel("Recent files", objectName="h2")); self.recent = QListWidget(objectName="recent"); self.recent.setItemDelegate(Cards(self.recent)); self.recent.setMinimumHeight(170); self.recent.setCursor(Qt.PointingHandCursor); self.recent.itemClicked.connect(lambda i: i.data(Qt.UserRole) and self.open_path(i.data(Qt.UserRole))); o.addWidget(self.recent, 1)
+
+    # ------------------------------------------------------------ small helpers
+    @property
+    def doc(self): w = self.body.currentWidget(); return w if isinstance(w, Doc) else None
+    @property
+    def view(self): return self.doc.view if self.doc else None
+    @property
+    def pdf(self): return self.doc.pdf if self.doc else None
+    def save_cfg(self):
+        try: write_file(os.path.join(self.home, "settings.json"), json.dumps(self.cfg, indent=1).encode())
+        except OSError: pass
+    def author(self): return self.cfg["name"] or os.environ.get("USERNAME") or os.environ.get("USER") or "Me"
+    def style(self, t): t = SAME.get(t, t); return {**STYLE0, **STYLES.get(t, {}), **self.cfg["styles"].get(t, {})}
+    def keep_tool(self): return self.cfg["stay"]
+    def say(self, text, ms=5200):
+        self.toast.setText(text); self.toast.setMaximumWidth(max(300, self.width()-300)); self.toast.setMinimumWidth(min(620, 60+self.toast.fontMetrics().horizontalAdvance(text))); self.toast.adjustSize(); r = self.centralWidget().rect(); self.toast.move((r.width()-self.toast.width())//2, r.height()-self.toast.height()-72); self.toast.show(); self.toast.raise_(); self.tt.start(ms)
+    def busy(self, f, *a):
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try: return f(*a)
+        finally: QApplication.restoreOverrideCursor()
+    def run(self, c):
+        need = c.split(":")[0] not in ("open", "new", "fromfiles", "fromclip", "combine", "sample", "keys", "settings", "about", "full", "compare", "formsheet", "quit")
+        if need and not self.doc: self.say("Open a PDF first."); return
+        if self.view: self.view.finish_edit(); self.view.close_field()
+        try:
+            if c.startswith("t:"): self.view.set_tool(c[2:]); self.sync()
+            elif c.startswith("v:"): self.view.set_mode(c[2:]); self.sync()
+            elif c.startswith("fit:"): self.view.set_fit(c[4:])
+            elif c.startswith("to:"): self.convert(c[3:])
+            else: getattr(self, "c_"+c)()
+        except Locked: self.say("That file has a password. Open it and remove the password first.")
+        except PermissionError: self.say("Windows did not allow that file to be written. It may be open in another program.")
+        except Exception as e:
+            self.log(e); self.say("That did not work: "+(str(e) or type(e).__name__)[:200])
+    def log(self, e):
+        import traceback
+        try:
+            with open(os.path.join(self.home, "errors.log"), "a", encoding="utf-8") as f: f.write(f"\n{datetime.datetime.now():%Y-%m-%d %H:%M}\n"+"".join(traceback.format_exception(e))[-3000:])
+        except OSError: pass
+    def keys(self):
+        for k, c in {"Ctrl+O": "open", "Ctrl+S": "save", "Ctrl+Shift+S": "saveas", "Ctrl+P": "print", "Ctrl+N": "new", "Ctrl+Z": "undo", "Ctrl+Y": "redo", "Ctrl+Shift+Z": "redo", "Ctrl+W": "close", "Ctrl+H": "replace", "Ctrl+B": "addmark", "Ctrl+0": "fit:page", "Ctrl+2": "fit:width", "Ctrl+1": "actual", "F11": "full", "Ctrl+C": "copy", "Ctrl+V": "paste", "Ctrl+A": "all", "Ctrl+D": "props", "F7": "spelling"}.items(): QShortcut(QKeySequence(k), self, activated=lambda c=c: self.shortcut(c))
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=lambda: self.show_find(True)); QShortcut(QKeySequence("Ctrl+Shift+N"), self, activated=lambda: self.run("insblank")); QShortcut(QKeySequence("F3"), self, activated=lambda: self.step_hit(1)); QShortcut(QKeySequence("Shift+F3"), self, activated=lambda: self.step_hit(-1)); QShortcut(QKeySequence("Ctrl+="), self, activated=lambda: self.view and self.view.set_zoom(self.view.z*1.2)); QShortcut(QKeySequence("Ctrl++"), self, activated=lambda: self.view and self.view.set_zoom(self.view.z*1.2)); QShortcut(QKeySequence("Ctrl+-"), self, activated=lambda: self.view and self.view.set_zoom(self.view.z/1.2)); QApplication.instance().installEventFilter(self)
+    def shortcut(self, c):
+        w = QApplication.focusWidget()
+        if isinstance(w, QLineEdit) or hasattr(w, "toPlainText"):
+            f = {"copy": "copy", "paste": "paste", "all": "selectAll", "undo": "undo", "redo": "redo"}.get(c)
+            if f: getattr(w, f)(); return
+        self.run(c)
+    def eventFilter(self, o, e):
+        t = e.type()
+        if t == QEvent.KeyPress and self.view and o is self.view and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier) and not self.view.pts and not self.view.cp:
+            k = e.text().upper()
+            if k in KEYS: self.run("t:"+KEYS[k]); return True
+            if k == "S": self.menu_for("stamp").exec(self.cursor().pos()); return True
+            if k == "G": self.menu_for("sign").exec(self.cursor().pos()); return True
+        if t == QEvent.Show and WIN and o.isWidgetType() and isinstance(o, QDialog): tint_title(o, "card", "ink")
+        if t == QEvent.FileOpen: self.open_path(e.file()); return True
+        if hasattr(self, "thumbs") and o is self.thumbs.viewport() and t in (QEvent.Resize, QEvent.Show):
+            W = self.thumbs.viewport().width(); g = QSize(max(166, W//max(1, W//172)-1), 188)
+            if g != self.thumbs.gridSize(): self.thumbs.setGridSize(g); [self.thumbs.item(i).setSizeHint(QSize(g.width()-2, 184)) for i in range(self.thumbs.count())]
+            self.tq.start(20)
+        if hasattr(self, "jobbar") and o is self.stage and t in (QEvent.Resize, QEvent.Show): self.sync_opts() if self.doc else self.put_floats()
+        if hasattr(self, "find") and o is self.find and t == QEvent.KeyPress and e.key() == Qt.Key_Escape: self.show_find(False); return True
+        return False
+    def show_tab(self, n):
+        self.tabs[n].setChecked(True); self.stack.setCurrentIndex(list(TOOLS).index(n))
+        if n == "Pages" and self.doc: self.show_panel("pages")
+    def show_panel(self, k, toggle=False):
+        """Comments sit on the right. Everything else shares the panel on the left."""
+        if k == "marks": self.cfg["side"] = on = not (toggle and self.side.isVisible()); self.side.setVisible(on and bool(self.doc)); on and self.fill_marks()
+        elif toggle and self.panel.isVisible(): self.cfg["panel"] = ""; self.panel.hide()
+        else: self.pstack.setCurrentWidget(self.pi[k]); self.cfg["panel"] = k; self.panel.setVisible(bool(self.doc)); self.fill_panel()
+        [b.setChecked(self.pstack.currentWidget() is self.pi[q]) for q, b in self.railb.items()]
+    def sync(self):
+        """Match buttons, labels and panels to the open file."""
+        d, v, p = self.doc, self.view, self.pdf; self.rail.setVisible(bool(d)); self.modes.setVisible(bool(d)); self.docs.setVisible(self.bar.count() > 1); self.foot.setVisible(bool(d)); self.jobbar.setVisible(bool(self.jobs)); self.jobs and self.status.setText(self.job_text())
+        for b in (self.b_find, self.b_panel, self.b_side, self.b_more, self.b_undo, self.b_redo, self.b_print, self.b_save): b.setVisible(bool(d))
+        if not d: self.panel.hide(); self.side.hide(); self.opts.hide(); self.opts2.hide(); self.finder.hide(); self.fill_recent()
+        for t, bs in self.tools.items():
+            for b in bs: b.setChecked(bool(v) and (v.mode == t[2:] if t.startswith("v:") else v.tool == t))
+        self.b_save.setEnabled(bool(d)); self.b_print.setEnabled(bool(d)); self.b_undo.setEnabled(bool(p and p.past)); self.b_redo.setEnabled(bool(p and p.future)); self.b_undo.setToolTip("Undo "+p.past[-1][0].lower()+" (Ctrl+Z)" if p and p.past else "Undo (Ctrl+Z)")
+        for i in range(1, self.bar.count()): q = self.body.widget(i).pdf; self.bar.setTabText(i, ("● " if q.dirty else "")+q.name.replace("&", "&&")); self.bar.setTabToolTip(i, q.path or q.name)
+        self.setWindowTitle((("● " if p.dirty else "")+p.name+" - " if p else "")+APP)
+        self.fit_rail()
+        if d: self.page_label(); self.zoom_label(); self.sync_opts(); self.b_view.setIcon(icon(v.mode, 20))
+        self.put_floats()
+    def page_label(self): self.pno.setText(str(self.view.cur+1)); self.pof.setText(f"of {len(self.pdf)}"); w, h = self.pdf.size(self.view.cur); t = self.pinfo.text(); self.pinfo.setText(f"{w/72:.4g} × {h/72:.4g} in"+(f"   Scale {self.pdf.scales[self.view.cur]['name']}" if self.pdf.scales.get(self.view.cur, {}).get("name") else "")); t != self.pinfo.text() and self.put_floats()
+    def zoom_label(self):
+        z = self.view.z; self.zl.setText(f"{z*100:.0f}%");
+    def zoom_menu(self):
+        if not self.view: return
+        m = rounded(QMenu(self))
+        for z in (25, 50, 75, 100, 125, 150, 200, 400, 800): m.addAction(f"{z}%").triggered.connect(lambda _=0, z=z: self.view.set_zoom(z/100))
+        m.exec(self.zl.mapToGlobal(QPoint(0, -m.sizeHint().height())))
+
+    # ------------------------------------------------------------ colour, line and text options
+    def opt_target(self):
+        v = self.view; ms = [m for m in v.marks(v.sel_page) if m["xref"] in v.sel and m["type"] != "other"] if v.sel else []; return ms, (("cad" if ms[0].get("cad") else ms[0]["type"]) if ms else v.tool)
+    def duct_width(self): return G.parse_len(self.wide.text()) or 24
+    def set_duct(self):
+        t = self.wide.text().strip(); t += '"' if re.fullmatch(r"[\d.]+", t) else ""
+        if not G.parse_len(t): self.say('Type a width such as 24" or 2\' 6".'); t = self.cfg.get("duct", '24"')
+        self.wide.setText(t); self.cfg["duct"] = t; ms, _ = self.opt_target(); ms = [m for m in ms if m["type"] == "duct"] if self.view else []
+        if ms and abs(ms[0]["gap"]-self.duct_width()/self.view.inch(self.view.sel_page)) > .01:
+            old = copy.deepcopy(ms); [m.update(gap=self.duct_width()/self.view.inch(self.view.sel_page)) for m in ms]; self.view.sel = self.pdf.set_marks(self.view.sel_page, ms, old)
+        self.view and self.view.setFocus()
+    def sync_opts(self):
+        ms, t = self.opt_target(); kinds = set(NAMES)-{"stamp", "ink", "picture", "redact"}; cad = SAME.get(t) == "cad" or t == "cad"; what = ms[0]["type"] if ms else t; show = t in kinds or cad or t in ("addtext", "date"); hint = "" if ms else HINT.get(t, "")
+        s = dict(self.style(t))
+        if ms: a = ms[0]; k = a.get("k", 1); s.update({q: a[q] for q in ("color", "op", "width", "size") if q in a}); s.update(fill=a.get("fill"), dash=a.get("dash"), dim=a.get("dim", "on"), size=s["size"]/k)
+        for b in self.cols+[self.cust]: b.setVisible(show)
+        for b in self.cols: b.setChecked(b.color == s["color"])
+        for key, (w, sp) in self.o.items(): use = show and {"width": cad or t in ("pen", "line", "arrow", "rect", "ellipse", "cloud", "polycloud", "polyline", "polygon", "callout", "length", "perimeter", "area"), "size": cad or t in ("text", "callout", "addtext", "date", "length", "area", "perimeter"), "op": not cad and t not in ("addtext", "note", "count")}[key]; w.setVisible(use); sp.blockSignals(True); sp.setValue(round(s[key]*(100 if key == "op" else 2 if key == "width" else 1))); sp.blockSignals(False)
+        self.fillb.setVisible(show and what in ("rect", "ellipse", "cloud", "polycloud", "polygon", "duct", "cad:rect", "cad:circle", "cad:duct", "cad:poly")); self.fillb.setChecked(bool(s.get("fill"))); self.stay.setVisible(show and not ms and not cad)
+        self.dash.setVisible(show and (cad or t in ("line", "rect", "ellipse", "polyline", "polygon"))); self.dash.setCurrentIndex(max(0, self.dash.findData(s.get("dash")))); self.dimb.setVisible(show and (cad and what not in ("angle", "cad:angle") or t == "length")); self.dimb.setCurrentIndex(self.dimb.findData(s.get("dim", "above"))); self.wideb.setVisible(what in ("cad:duct", "duct")); self.snapb.setVisible(show and not ms and (cad or t in ("length", "perimeter", "area"))); self.gridb.setVisible(not self.snapb.isHidden())
+        if what == "duct": self.wide.setText(G.fmt_size(ms[0]["gap"], ms[0].get("scale")))
+        elif what == "cad:duct": self.wide.setText(self.cfg.get("duct", '24"'))
+        self.hint.setText("" if cad else hint); self.hint.setVisible(bool(hint) and not cad); self.opts.setVisible(show); self.opts2.setVisible(any(not w.isHidden() for w in (self.hint, self.dash, self.dimb, self.wideb, self.snapb))); self.put_floats()
+        if cad and hint and self.hinted != t: self.say(hint, 6000)
+        self.hinted = t
+    def any_color(self):
+        from PySide6.QtWidgets import QColorDialog
+        c = QColorDialog.getColor(QColor(self.style(self.opt_target()[1])["color"]), self, "Choose a color"); c.isValid() and self.set_opt("color", c.name())
+    def set_opt(self, key, val):
+        if not self.view: return
+        ms, t = self.opt_target(); v = val/100 if key == "op" else val/2 if key == "width" else val; st = self.cfg["styles"].setdefault(SAME.get(t, t), {}); col = ms[0].get("color") if ms else self.style(t)["color"]
+        if key == "fill": v = col if val else None
+        if key == "color" and st.get("fill"): st["fill"] = v
+        st[key] = v
+        if ms:
+            old = copy.deepcopy(ms)
+            for a in ms:
+                if key == "fill": a.pop("fill", None); v and a.update(fill=v)
+                elif key == "size" and "size" in a: a["size"] = v*a.get("k", 1); a["type"] in ("text", "callout") and G.grow(a)
+                elif key == "dash": a.pop("dash", None); v and a.update(dash=v)
+                elif key == "dim": a["dim"] = v
+                elif key == "width" and "width" in a: a["width"] = v*max(1, a.get("k", 1)*.8)
+                elif key in ("color", "op"):
+                    a[key] = v
+                    if key == "color" and a.get("fill"): a["fill"] = v
+            self.view.sel = self.pdf.set_marks(self.view.sel_page, ms, old)
+        self.sync_opts()
+
+    # ------------------------------------------------------------ opening, saving, closing
+    def add_doc(self, pdf):
+        d = Doc(self, pdf); v = d.view; pdf.on_change = lambda d=d: self.changed(d); v.page_changed.connect(lambda n, d=d: self.doc is d and self.page_moved()); v.zoom_changed.connect(lambda d=d: self.doc is d and self.zoom_label()); v.picked.connect(lambda d=d: self.doc is d and self.sync()); v.tool_done.connect(lambda: self.run("t:select")); v.asked.connect(self.asked); v.note.connect(self.say); self.body.addWidget(d); i = self.bar.addTab(pdf.name.replace("&", "&&")); c = self.flat("close", "Close", lambda d=d: self.close_doc(self.body.indexOf(d)), size=15); c.setParent(self.bar); self.bar.setTabButton(i, QTabBar.RightSide, c); self.bar.setCurrentIndex(i); self.show_doc(i)
+        k = self.cfg.get("panel", "pages"); k in self.pi and self.show_panel(k); v.setFocus(); QTimer.singleShot(0, lambda: v.set_fit(v.fit or "width")); return d
+    def changed(self, d):
+        d.view.refresh(); d.sigs = None
+        if self.doc is d: self.sync(); self.fill_panel()
+    def page_moved(self):
+        self.page_label(); t = self.thumbs
+        if t.count() == len(self.pdf) and len(t.selectedItems()) < 2: t.blockSignals(True); t.setCurrentRow(self.view.cur); t.blockSignals(False)
+    def show_doc(self, i):
+        if i < 0 or i >= self.body.count(): return
+        self.body.setCurrentIndex(i)
+        if self.doc: self.panel.setVisible(bool(self.cfg.get("panel", "pages"))); self.side.setVisible(bool(self.cfg.get("side", self.width() >= 1280)))
+        self.sync(); self.fill_panel(); self.view and self.view.setFocus()
+    def open_path(self, path, forget=False):
+        path = os.path.abspath(path)
+        for i in range(1, self.body.count()):
+            if self.body.widget(i).pdf.path and os.path.normcase(self.body.widget(i).pdf.path) == os.path.normcase(path): self.bar.setCurrentIndex(i); return
+        if not path.lower().endswith(".pdf"): self.make_pdf([path]); return
+        pw, msg = None, "This file has a password. Type it to open the file."
+        while True:
+            try: pdf = self.busy(lambda: Pdf(path=path, password=pw)); break
+            except Locked:
+                r = form(self, os.path.basename(path), [("p", "Password", "password")], "Open", msg)
+                if not r: return
+                pw, msg = r["p"], "That password did not work. Try again."
+            except FileNotFoundError: self.say("That file is no longer there."); self.cfg["recent"] = [x for x in self.cfg["recent"] if x != path]; self.fill_recent(); return
+            except Exception as e: self.log(e); self.say(f"{os.path.basename(path)} could not be opened. It may be damaged or not a PDF."); return
+        self.cfg["recent"] = [path]+[x for x in self.cfg["recent"] if x != path][:14]; self.save_cfg(); return self.add_doc(pdf)
+    def c_open(self):
+        for p in QFileDialog.getOpenFileNames(self, "Open", self.folder(), ANY+";;"+PDFS)[0]: self.open_path(p)
+    def folder(self): p = self.pdf.path if self.pdf and self.pdf.path else next(iter(self.cfg["recent"]), ""); return os.path.dirname(p) if p else os.path.expanduser("~/Documents")
+    def stem(self): return os.path.splitext(self.pdf.name)[0]
+    def ask_save(self, title, name, filt): return QFileDialog.getSaveFileName(self, title, os.path.join(self.folder(), name), filt)[0]
+    def c_save(self):
+        if not self.pdf.path: return self.c_saveas()
+        return self.save_to(self.pdf.path)
+    def c_saveas(self):
+        p = self.ask_save("Save as", self.pdf.name, PDFS); return self.save_to(p if p.lower().endswith(".pdf") else p+".pdf") if p else False
+    def save_to(self, path):
+        p = self.pdf
+        if p.dirty and p.signed() and not sure(self, "This file is signed", "Saving your changes will break the digital signatures in this file. To keep the signed copy, use Save as and choose another name.", "Save anyway"): return False
+        try: self.busy(p.save, path)
+        except OSError as e: self.log(e); self.say("The file could not be saved there. It may be open in another program, or the folder is read-only. Try Save as."); return False
+        self.drop_recovery(self.doc); self.cfg["recent"] = [path]+[x for x in self.cfg["recent"] if x != path][:14]; self.save_cfg(); self.sync(); self.say("Saved."); return True
+    def close_doc(self, i):
+        if i < 1: return True
+        d = self.body.widget(i); self.bar.setCurrentIndex(i); d.view.finish_edit(); d.view.close_field()
+        if d.pdf.dirty:
+            m = QMessageBox(QMessageBox.NoIcon, APP, f"Save your changes to {d.pdf.name}?", parent=self); s = m.addButton("Save", QMessageBox.AcceptRole); s.setObjectName("primary"); n = m.addButton("Don't save", QMessageBox.DestructiveRole); m.addButton("Cancel", QMessageBox.RejectRole); m.exec()
+            if m.clickedButton() is s:
+                if not self.c_save(): return False
+            elif m.clickedButton() is not n: return False
+        self.drop_recovery(d); self.body.removeWidget(d); self.bar.blockSignals(True); self.bar.removeTab(i); self.bar.blockSignals(False); d.deleteLater(); self.show_doc(self.bar.currentIndex()); return True
+    def c_close(self): self.close_doc(self.bar.currentIndex())
+    def c_quit(self): self.close()
+    def closeEvent(self, e):
+        while self.bar.count() > 1:
+            if not self.close_doc(self.bar.count()-1): e.ignore(); return
+        for j in list(self.jobs): j["stop"] = True; j["p"].kill()
+        self.save_cfg(); e.accept()
+    def dragEnterEvent(self, e): e.acceptProposedAction() if e.mimeData().hasUrls() else None
+    def dropEvent(self, e): self.asked("drop", [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+    def fill_recent(self):
+        self.recent.clear()
+        for p in self.cfg["recent"]: i = QListWidgetItem(); i.setData(CARD, {"icon": icon("open", 20), "head": os.path.basename(p), "meta": os.path.dirname(p)}); i.setToolTip(p); i.setData(Qt.UserRole, p); self.recent.addItem(i)
+        if not self.cfg["recent"]: i = QListWidgetItem(); i.setData(CARD, {"icon": icon("open", 20, "faint", "faint"), "head": "Nothing here yet", "meta": "Files you open will be listed here."}); i.setFlags(Qt.NoItemFlags); self.recent.addItem(i)
+    # crash recovery
+    def rpath(self, d): return os.path.join(self.home, "recovery", d.tok)
+    def recover_save(self):
+        for i in range(1, self.body.count()):
+            d = self.body.widget(i)
+            if d.pdf.dirty and d.saved_rev != d.pdf.rev and not d.pdf.keep_pw and not (d.view.editor or d.view.fedit or d.view.drag):
+                try: write_file(self.rpath(d)+".pdf", d.pdf.data(garbage=1)); write_file(self.rpath(d)+".json", json.dumps({"path": d.pdf.path, "name": d.pdf.name}).encode()); d.saved_rev = d.pdf.rev
+                except Exception as e: self.log(e)
+    def drop_recovery(self, d):
+        for x in (".pdf", ".json"):
+            try: os.unlink(self.rpath(d)+x)
+            except OSError: pass
+    def recover(self):
+        r = os.path.join(self.home, "recovery"); found = [f[:-5] for f in os.listdir(r) if f.endswith(".json") and os.path.exists(os.path.join(r, f[:-5]+".pdf"))]
+        if not found: return
+        yes = sure(self, "Unsaved work was found", f"The program closed before {'a file was' if len(found) == 1 else str(len(found))+' files were'} saved. Open the recovered cop{'y' if len(found) == 1 else 'ies'}?", "Open")
+        for f in found:
+            p = os.path.join(r, f)
+            try:
+                if yes: o = json.load(open(p+".json", encoding="utf-8")); q = Pdf(path=p+".pdf"); q.path, q.name, q.dirty, q.saved_rev = o["path"], o["name"], True, -1; self.add_doc(q); self.sync()
+                os.unlink(p+".json"); os.unlink(p+".pdf")
+            except Exception as e: self.log(e)
+
+    # ------------------------------------------------------------ menus
+    def menu_for(self, k):
+        m = rounded(QMenu(self)); add = lambda ic, t, c, key="": (lambda a: (a.triggered.connect((lambda: self.run(c)) if isinstance(c, str) else (lambda _=0: c())), key and a.setShortcut(key), a)[-1])(m.addAction(icon(ic), t))
+        if k == "file":
+            for it in (("new", "New blank PDF", "new"), ("open", "Open", "open"), ("frompdf", "Make a PDF from files", "fromfiles"), ("clip", "Make a PDF from a copied picture", "fromclip"), ("merge", "Combine files", "combine"), None, ("save", "Save", "save"), ("save", "Save as", "saveas"), ("mail", "Email this file", "mail"), None, ("word", "Export to Word", "to:word"), ("excel", "Export to Excel", "to:excel"), ("ppt", "Export to PowerPoint", "to:ppt"), ("pics", "Export to pictures", "to:images"), ("txt", "Export to text", "to:text"), ("shrink", "Reduce file size", "shrink"), None, ("print", "Print", "print"), ("info", "Document details", "props"), ("gear", "Settings", "settings"), None, ("close", "Close file", "close"), ("close", "Exit", "quit")): m.addSeparator() if it is None else add(*it)
+        elif k == "new": add("open", "Open a PDF", "open", "Ctrl+O"); add("new", "New blank PDF", "new", "Ctrl+N"); add("frompdf", "Make a PDF from files", "fromfiles"); add("merge", "Combine files", "combine")
+        elif k == "save": 
+            for it in (("save", "Save as", "saveas"), ("lock", "Save a protected copy", "password"), ("shrink", "Reduce file size", "shrink"), None, ("word", "Export to Word", "to:word"), ("excel", "Export to Excel", "to:excel"), ("ppt", "Export to PowerPoint", "to:ppt"), ("pics", "Export to pictures", "to:images"), ("txt", "Export to text", "to:text"), None, ("mail", "Email this file", "mail")): m.addSeparator() if it is None else add(*it)
+        elif k == "help": add("info", "Shortcuts", "keys"); add("length", "Sample file", "sample"); add("gear", "Settings", "settings"); m.addSeparator(); add("info", "About", "about")
+        elif k == "view": [add(ic, t, "v:"+ic) for ic, t in (("one", "Single page"), ("scroll", "Scrolling"), ("two", "Two pages"), ("twoscroll", "Two pages, scrolling"))]
+        elif k == "insert": add("new", "Blank page", "insblank"); add("insert", "Pages from a file", "insfile"); add("image", "A picture as a page", "insfile")
+        elif k == "crop": add("crop", "Crop by dragging a box", "t:crop"); add("reset", "Remove crop", "uncrop")
+        elif k == "pages":
+            for it in (("insert", "Insert blank page", "insblank"), ("insert", "Insert from file", "insfile"), ("copy", "Duplicate", "duplicate"), ("extract", "Extract", "extract"), None, ("rotL", "Rotate left", "rotL"), ("rotR", "Rotate right", "rotR"), None, ("trash", "Delete", "delpages")): m.addSeparator() if it is None else add(*it)
+        elif k == "stamp":
+            for t, c in self.cfg["stamps"]+STAMPS: p = QPixmap(14, 14); p.fill(QColor(c)); a = m.addAction(QIcon(p), t); a.triggered.connect(lambda _=0, t=t, c=c: self.arm("stamp", {"text": t, "color": c}))
+            m.addSeparator(); add("add", "Make your own stamp", self.own_stamp)
+        elif k == "sign":
+            S = self.cfg["signs"]; add("sign", "Place my signature" if "sign" in S else "Signature", lambda: self.arm_sign("sign")); add("text", "Place my initials" if "init" in S else "Initials", lambda: self.arm_sign("init")); add("date", "Today's date", lambda: self.arm("date", {})); m.addSeparator(); add("check", "Check mark", "t:check"); add("cross", "Cross", "t:cross"); add("dot", "Dot", "t:dot"); add("textbox", "Text", "t:text"); m.addSeparator(); add("edit", "Make a new signature", lambda: self.arm_sign("sign", True)); add("edit", "Make new initials", lambda: self.arm_sign("init", True)); add("cert", "Sign with a digital ID", "certsign")
+        return m
+    def arm(self, tool, o): self.place = o; self.view and (self.view.set_tool(tool), self.sync())
+    def own_stamp(self):
+        r = form(self, "Make a stamp", [("t", "Words", "text", "", "FIELD COPY"), ("c", "Color", "color", "#1565c0"), ("k", "Keep in the list", "check", True)], check=lambda r: None if r["t"].strip() else "Type the words for the stamp.")
+        if r: s = [r["t"].strip().upper(), r["c"]]; r["k"] and self.cfg["stamps"].insert(0, s); self.save_cfg(); self.arm("stamp", {"text": s[0], "color": s[1]})
+    def arm_sign(self, k, new=False):
+        if not self.doc: self.say("Open a PDF first."); return
+        s = None if new else self.cfg["signs"].get(k)
+        if not s:
+            n = self.author(); b = SignBox(self, n if k == "sign" else "".join(w[0] for w in n.split()).upper(), "Make your signature" if k == "sign" else "Make your initials")
+            if not b.exec(): return
+            r = b.result_; s = list(r) if r[0] == "ink" else ["picture", r[1].hex()]
+            if b.keep.isChecked(): self.cfg["signs"][k] = s; self.save_cfg()
+        self.arm("ink", {"sig": s, "h": 40 if k == "sign" else 28})
+
+    # ------------------------------------------------------------ things the page view asks for
+    def asked(self, what, o): 
+        try: getattr(self, "a_"+what)(o)
+        except Exception as e: self.log(e); self.say("That did not work: "+str(e)[:200])
+    def a_drop(self, fs):
+        for f in fs: self.open_path(f)
+    def a_link(self, l):
+        if l.get("kind") == fitz.LINK_GOTO and l.get("page", -1) >= 0: self.view.go(l["page"])
+        elif l.get("uri") and re.match(r"(https?|mailto):", l["uri"], re.I): sure(self, "Open this link?", l["uri"], "Open") and QDesktopServices.openUrl(QUrl(l["uri"]))
+        else: self.say("This link points to something the program does not open.")
+    def a_note(self, o):
+        n, x, y = o; r = form(self, "Note", [("t", "Note", "long", "")], "Add")
+        if r and r["t"].strip(): self.view.add(self.view.new({"type": "note", "at": (x, y), "note": r["t"].strip()}, n), n)
+        elif not self.keep_tool(): self.run("t:select")
+    def a_comment(self, o): self.comment(*o)
+    def comment(self, n, a):
+        if a["type"] == "other" and a.get("kind") not in ("Note", "Text box"): r = form(self, a["kind"], [("t", "Comment", "long", a.get("text"))], "Save"); key = "text"
+        elif a["type"] == "other": r = form(self, a["kind"], [("t", "Comment", "long", a.get("text"))], "Save"); key = "text"
+        else: r = form(self, NAMES.get(a["type"], "Comment"), [("t", "Comment", "long", a.get("note"))], "Save"); key = "note"
+        if r and r["t"] != (a.get(key) or ""): b = copy.deepcopy(a); b[key] = r["t"].strip(); self.pdf.set_marks(n, [b], [a])
+    def a_rottext(self, o):
+        n, a, new, done = o; r = form(self, "Text", [("t", "Words", "long", a["text"])]); done(r["t"] if r else None)
+    def a_place(self, o):
+        n, x, y = o; v = self.view; k = v.k(n); P = self.place or {}; t = v.tool; W, H = self.pdf.size(n); fit = lambda w, h: [min(max(0, x-w/2), max(0, W-w)), min(max(0, y-h/2), max(0, H-h)), w, h]
+        if t == "stamp": w = max(130, G.text_w(P["text"], 25, "sansB")+34); w, h = min(w, 300)*k*.9, 46*k*.9; v.add(v.new({"type": "stamp", "box": fit(w, h), "text": P["text"], "color": P["color"], "sub": f"{self.author()}  {datetime.date.today():%m/%d/%Y}"}, n), n)
+        elif t == "date": s = self.style("text")["size"]*k; d = f"{datetime.date.today():%m/%d/%Y}"; b = fit(G.text_w(d, s)+2*G.PAD*k+2, s*G.LH+2*G.PAD*k); v.add(v.new({"type": "text", "box": b, "text": d}, n), n)
+        elif t == "ink":
+            s = P["sig"]; self.put_sign(n, s, fit, P["h"]*k)
+            if not self.keep_tool(): self.run("t:select")
+        elif t == "picture": w = min(W*.4, P["w"]*.75); self.pdf.add_mark(n, v.new({"type": "picture", "box": fit(w, w*P["h"]/P["w"]), "img": P["key"]}, n)); self.run("t:select")
+    def put_sign(self, n, s, fit, h):
+        v = self.view
+        if s[0] == "ink": self.pdf.add_mark(n, v.new({"type": "ink", "strokes": s[1], "box": fit(h*s[2], h), "color": self.style("ink")["color"]}, n))
+        else: key, w0, h0 = self.pdf.add_image(bytes.fromhex(s[1])); self.pdf.add_mark(n, v.new({"type": "picture", "img": key, "box": fit(h*w0/h0, h)}, n))
+    def a_signfield(self, o):
+        n, f = o
+        if f["signed"]: self.show_panel("sigs"); self.c_checksign(); return
+        m = rounded(QMenu(self)); a = m.addAction(icon("cert"), "Sign with a digital ID"); b = m.addAction(icon("sign"), "Place my drawn signature here"); c = m.exec(self.cursor().pos())
+        if c is a: self.sign_with_id(field=f["name"])
+        elif c is b:
+            if "sign" not in self.cfg["signs"]: self.arm_sign("sign"); self.place and self.run("t:select")
+            s = self.cfg["signs"].get("sign") or (self.place or {}).get("sig")
+            if s: q = f["box"]; r = s[2] if s[0] == "ink" else (lambda p: p.width/p.height)(fitz.Pixmap(bytes.fromhex(s[1]))); h = min(q[3]*.9, q[2]*.9/r); self.put_sign(n, s, lambda w, hh: [q[0]+(q[2]-w)/2, q[1]+(q[3]-hh)/2, w, hh], h)
+    def a_button(self, o): self.say("This button runs a script made for another program, so it does nothing here.")
+    def a_datefield(self, o):
+        n, f = o; r = form(self, f["name"], [("d", "Date", "date")]); r and self.pdf.set_field(n, f["xref"], f"{r['d']:%m/%d/%Y}")
+    def a_field(self, o):
+        """A new field. It is ready to use at once."""
+        n, kind, b = o; stem = {"text": "Text", "check": "Check", "radio": "Choice", "combo": "Drop-down", "list": "List", "button": "Button", "date": "Date", "sign": "Signature"}[kind]; q = {"kind": kind, "box": b, "name": self.pdf.free_name(stem), "multi": kind == "text" and b[3] > 40}
+        if kind in ("combo", "list", "radio", "button"):
+            r = self.field_form(q, new=True)
+            if not r: return
+            q.update(r)
+        self.pdf.add_field(n, q)
+        if not self.keep_tool(): self.run("t:select"); self.say("The field is ready to use. Click it to try it." if kind != "sign" else "Signature field added. Click it to sign.")
+    def field_form(self, q, new=False):
+        k = q["kind"]; F = [("name", "Name", "text", q["name"])]
+        if k in ("combo", "list"): F.append(("choices", "Choices, one per line", "long", "\n".join(q.get("choices") or ["Option 1", "Option 2", "Option 3"]))); k == "combo" and F.append(("edit", "Let people type their own answer", "check", q.get("edit")))
+        if k == "radio": have = sorted({f["name"] for p in range(len(self.pdf)) for f in self.view.fields(p) if f["kind"] == "radio"}); F = [("name", "Group", "text", have[-1] if have and new else q["name"]), ("value", "This choice means", "text", q.get("value") or "", "Yes")]
+        if k == "button": F.append(("label", "Words on the button", "text", q.get("label") or "Button"))
+        if k == "text": F += [("multi", "More than one line", "check", q.get("multi")), ("total", "Adds up these fields (names, comma between)", "text", ", ".join(q.get("total") or []))]
+        used = self.pdf.field_names()-{q["name"]}
+        r = form(self, "Form field", F, "Add" if new else "Save", "Buttons in the same group switch each other off." if k == "radio" else "", check=lambda r: "Give the field a name." if not r["name"].strip() else "Another field already has that name." if k != "radio" and r["name"].strip() in used else None)
+        if r:
+            r["name"] = r["name"].strip()
+            if "choices" in r: r["choices"] = [c.strip() for c in r["choices"].split("\n") if c.strip()] or ["Option 1"]
+            if "total" in r: r["total"] = [c.strip() for c in r["total"].split(",") if c.strip()] or None
+        return r
+    def a_fieldprops(self, o):
+        n, f = o
+        if f["kind"] in ("sign", "other"): self.say("This field can be moved or deleted, but its settings can't be changed here."); return
+        q = {**f}; m = re.findall(r'"([^"]*)"', f["calc"]); q["total"] = [x for x in m[1:]] if "AFSimple_Calculate" in f["calc"] else None; q["value"] = f["on"] if f["kind"] == "radio" else f["value"]
+        if "AFDate" in f["fmt"]: q["kind"] = "date"
+        r = self.field_form(q)
+        if r: q.update(r); self.view.fsel = None; self.pdf.change_field(n, f["xref"], q)
+    def a_linkbox(self, o):
+        n, b = o; r = form(self, "Link", [("u", "Web address", "text", "", "https://"), ("p", "Or page number", "int", 0, (0, len(self.pdf)))], check=lambda r: None if r["u"].strip() or r["p"] else "Type a web address or a page number.")
+        if r: u = r["u"].strip(); self.pdf.add_link(n, b, uri=(u if re.match(r"\w+:", u) else "https://"+u) if u else None, page_to=r["p"]-1)
+        self.run("t:select")
+    def a_crop(self, o):
+        n, b = o; r = form(self, "Crop pages", [("p", "Pages", "text", str(n+1), "1-3, 7 or all")], "Crop", "Everything outside your box is hidden. Remove crop brings it back.", check=self.chk)
+        if r: self.pdf.crop(ranges(r["p"], len(self.pdf)), b, n)
+        self.run("t:select")
+    def chk(self, r): return None if ranges(r["p"], len(self.pdf)) else f"Type page numbers from 1 to {len(self.pdf)}, such as 1-3, 7."
+    def a_snap(self, o):
+        n, b = o; pm = self.pdf.doc[n].get_pixmap(dpi=max(72, min(300, int(5000/max(b[2], b[3])*72))), clip=self.clip_rect(n, b)); QApplication.clipboard().setImage(QImage(pm.samples, pm.width, pm.height, pm.stride, QImage.Format_RGB888).copy()); self.say("Copied. Paste it into an email or document."); self.run("t:select")
+    def clip_rect(self, n, b): return fitz.Rect(b[0], b[1], b[0]+b[2], b[1]+b[3])
+    def a_picture(self, o):
+        n, p, at = o; m = rounded(QMenu(self)); a = m.addAction(icon("replace"), "Replace picture"); s = m.addAction(icon("save"), "Save picture"); x = m.addAction(icon("trash"), "Delete picture"); c = m.exec(at)
+        if c is x: self.pdf.delete_picture(n, p["xref"])
+        elif c is a: f = QFileDialog.getOpenFileName(self, "Choose a picture", self.folder(), "Pictures (*.png *.jpg *.jpeg *.bmp *.tif)")[0]; f and self.pdf.replace_picture(n, p["xref"], f)
+        elif c is s:
+            d = self.pdf.doc.extract_image(p["xref"]); f = self.ask_save("Save picture", "picture."+d["ext"], f"Picture (*.{d['ext']})"); f and write_file(f, d["image"])
+    def a_scale(self, n): QTimer.singleShot(0, lambda: self.view and n not in self.pdf.scales and self.say("No scale is set for this page, so sizes are shown as they are on paper. Use Set scale on the Draw tab.", 8000))
+    def a_firstscale(self, n): QTimer.singleShot(0, lambda: self.view and self.view.tool != "select" and self.c_scale())
+    def a_size(self, o):
+        """Type the exact size of something drawn to scale."""
+        n, a = o; v = self.view; sc = self.pdf.scales.get(n); t = a["type"]; L = lambda x: G.fmt_len(x, sc); ok = lambda s: (G.parse_sizes(s, sc) or [0])[0]; b = copy.deepcopy(a)
+        if t in ("line", "length") or t == "duct" and len(a["pts"]) == 2: F = [("l", "Length", "text", L(G.path_len(a["pts"])))]
+        elif t in ("rect", "ellipse"): F = [("w", "Width", "text", L(a["box"][2])), ("h", "Height", "text", L(a["box"][3]))]
+        else: F = []
+        if t == "ellipse" and abs(a["box"][2]-a["box"][3]) < .05: F = [("w", "Across", "text", L(a["box"][2]))]
+        if t == "duct": F.append(("g", "Duct width", "text", G.fmt_size(a["gap"], sc)))
+        r = form(self, NAMES[t], F+[("c", "Comment", "long", a.get("note"))], "Save", "" if F else "Size: "+G.measured(a), check=lambda r: next(("Type a size such as 12' 6\"." for k in "lwhg" if k in r and not ok(r[k])), None))
+        if not r: return
+        if r.get("l") not in (None, F[0][3]): p, q = b["pts"]; d = G.dist(p, q); e = ok(r["l"]); b["pts"][1] = (p[0]+(q[0]-p[0])/d*e, p[1]+(q[1]-p[1])/d*e)
+        if "w" in r and "h" in r: b["box"] = b["box"][:2]+[ok(r["w"]) if r["w"] != F[0][3] else a["box"][2], ok(r["h"]) if r["h"] != F[1][3] else a["box"][3]]
+        elif "w" in r and r["w"] != F[0][3]: x, y, w, h = b["box"]; e = ok(r["w"]); b["box"] = [x+(w-e)/2, y+(h-e)/2, e, e]
+        if "g" in r and r["g"] != F[-1][3]: b["gap"] = ok(r["g"])
+        b["note"] = r["c"].strip()
+        if b != {**a, "note": a.get("note") or ""}: v.sel = self.pdf.set_marks(n, [b], [a])
+    def c_offset(self):
+        v = self.view; n = v.sel_page; ms = [m for m in v.marks(n) if m["xref"] in v.sel and m["type"] in ("line", "polyline", "polygon", "duct", "rect", "ellipse")]
+        if not ms: self.run("t:select"); self.say("Select a line, box, circle or duct first, then press Offset."); return
+        flat = ms[0]["type"] in ("line", "polyline", "duct"); r = form(self, "Offset", [("d", "Distance", "text", self.cfg.get("offset", "1'-0\"")), ("s", "Side", "choice", None, [("b", "Below or right"), ("a", "Above or left")] if flat else [("b", "Outside"), ("a", "Inside")]), ("k", "Copies", "int", 1, (1, 200))], "Make copies", check=lambda r: None if G.parse_sizes(r["d"], self.pdf.scales.get(n)) else "Type a distance such as 2' 6\".")
+        if not r: return
+        self.cfg["offset"] = r["d"]; d = G.parse_sizes(r["d"], self.pdf.scales.get(n))[0]*(1 if r["s"] == "b" else -1); out = []
+        for a in ms:
+            for i in range(1, r["k"]+1):
+                b = {k: q for k, q in copy.deepcopy(a).items() if k not in ("xref", "id", "note")}; e = d*i
+                if "box" in b:
+                    x, y, w, h = b["box"]; b["box"] = [x-e, y-e, w+2*e, h+2*e]
+                    if b["box"][2] < 1 or b["box"][3] < 1: break
+                elif b["type"] == "polygon": P = b["pts"]; s = 1 if sum(p[0]*q[1]-q[0]*p[1] for p, q in zip(P, P[1:]+P[:1])) > 0 else -1; b["pts"] = G.beside([P[-1]]+P+P[:1], -e*s)[1:-1]
+                else: p, q = b["pts"][0], b["pts"][-1]; s = 1 if q[0]-p[0] > .01 or abs(q[0]-p[0]) <= .01 and q[1] < p[1] else -1; b["pts"] = G.beside(b["pts"], e*s)
+                out.append((n, b))
+        if out: v.pick(self.pdf.add_marks(out), n)
+    def flip(self, how):
+        """Turn or mirror what is selected about its own middle."""
+        v = self.view; n = v.sel_page; ms = [m for m in v.marks(n) if m["xref"] in v.sel and m["type"] != "other"]; old = copy.deepcopy(ms)
+        if not ms: return
+        b = G.bbox([c for a in ms for c in G.corners(G.bounds(a))]); x, y = b[0]+b[2]/2, b[1]+b[3]/2; m = {"turn": (0, 1, -1, 0, x+y, y-x), "h": (-1, 0, 0, 1, 2*x, 0), "v": (1, 0, 0, -1, 0, 2*y)}[how]
+        for a in ms: rot = a.get("rot", 0); G.transform(a, m); (how != "turn" or a.get("cad")) and a.update(rot=rot)
+        v.sel = self.pdf.set_marks(n, ms, old)
+    def a_calibrate(self, o):
+        n, pt = o; self.view.calib = False; r = form(self, "Set scale", [("d", "That distance is really", "text", "", "25' 6\" or 8 m"), ("a", "Use for every page", "check", False)], check=lambda r: None if G.parse_len(r["d"]) else "Type a length such as 25' 6\" or 8 m.")
+        if r: L = G.parse_len(r["d"]); self.put_scale({"k": L/pt, "sys": "m" if re.search(r"\dm|m$", r["d"].replace(" ", "")) else "ft", "name": "set by hand"}, n, r["a"])
+        self.run("t:select")
+    def put_scale(self, sc, n, every):
+        with self.pdf.change("Set scale"):
+            for p in range(len(self.pdf)) if every else [n]:
+                if sc: self.pdf.scales[p] = sc
+                else: self.pdf.scales.pop(p, None)
+                for a in self.pdf.marks(p):
+                    if G.scaled(a): self.pdf._drop(p, a["xref"]); self.pdf._write_mark(p, a)
+    def a_menu(self, o):
+        h, at = o; n = h[0]; v = self.view; a = v.mark_at(h); m = rounded(QMenu(self)); add = lambda ic, t, f: m.addAction(icon(ic), t).triggered.connect(lambda _=0: f())
+        if v.tool == "fields" and v.fsel: f = next(f for f in v.fields(n) if f["xref"] == v.fsel[1]); add("edit", "Change this field", lambda: self.a_fieldprops((n, f))); add("trash", "Delete field", v.delete_picked)
+        elif a:
+            if a["type"] in ("text", "callout"): add("edit", "Edit words", lambda: v.edit_mark(n, copy.deepcopy(a), False))
+            if a.get("cad") or a["type"] == "length":
+                add("length", "Exact size", lambda: self.a_size((n, a)))
+                if a["type"] not in ("length", "arc", "angle"): add("offset", "Offset", self.c_offset)
+            if a["type"] != "other": add("rotR", "Turn a quarter", lambda: self.flip("turn"))
+            if "pts" in a or a["type"] in ("rect", "ellipse"): add("reverse", "Flip left to right", lambda: self.flip("h")); add("reverse", "Flip top to bottom", lambda: self.flip("v"))
+            add("note", "Comment", lambda: self.comment(n, a)); add("copy", "Copy", self.c_copy); add("trash", "Delete", v.delete_picked)
+        else:
+            i = v.word_at(h); b = next((b for b in v.misspelled(n) if b[2] == i), None) if i is not None and spell.S.on else None
+            if b: spell.choices(m, b[1], lambda t: v.fix_word(n, i, b[1], t)); m.aboutToHide.connect(lambda: QTimer.singleShot(50, lambda: (v.caches.pop(("sp", n), None), v.viewport().update())))
+            if v.textsel:
+                add("copy", "Copy text", self.c_copy)
+                for t in ("highlight", "underline", "strike", "redact"): add(t, NAMES[t] if t != "redact" else "Mark for redaction", lambda t=t: (v.add_quads(t, v.sel_quads()), setattr(v, "textsel", [])))
+                m.addSeparator()
+            u = v.unit_at(h)
+            if u: add("edit", "Edit these words", lambda: v.edit_unit(n, u))
+            if self.cfg.get("clip"): add("clip", "Paste here", lambda: self.paste_at(n, h[1], h[2]))
+            add("note", "Add a note here", lambda: self.a_note(h)); m.addSeparator(); add("rotL", "Rotate page left", lambda: self.pdf.rotate([n], -90)); add("rotR", "Rotate page right", lambda: self.pdf.rotate([n], 90))
+        m.exec(at)
+
+    # ------------------------------------------------------------ edit commands
+    def c_undo(self): self.pdf.undo()
+    def c_redo(self): self.pdf.redo()
+    def c_copy(self):
+        v = self.view
+        if v.sel: self.cfg["clip"] = [{k: q for k, q in m.items() if k not in ("xref", "id")} for m in copy.deepcopy(v.marks(v.sel_page)) if m["xref"] in v.sel and m["type"] not in ("other", "picture")]; self.say("Copied." if self.cfg["clip"] else "This item can't be copied.")
+        elif v.textsel: QApplication.clipboard().setText(v.sel_text()); self.say("Copied.")
+    def c_paste(self): self.cfg.get("clip") and self.paste_at(self.view.cur)
+    def paste_at(self, n, x=None, y=None):
+        C = copy.deepcopy(self.cfg["clip"]); b = G.bbox([c for a in C for c in G.corners(G.bounds(a))]); w, h = self.pdf.size(n); dx, dy = (x-b[0], y-b[1]) if x is not None else (12, 12); dx = min(max(-b[0], dx), w-b[0]-b[2]) if b[2] < w else 0; dy = min(max(-b[1], dy), h-b[1]-b[3]) if b[3] < h else 0
+        for a in C: G.transform(a, (1, 0, 0, 1, dx, dy))
+        xs = self.pdf.add_marks([(n, a) for a in C]); self.cfg["clip"] = C; self.view.set_tool("select"); self.view.pick(xs, n)
+    def c_all(self):
+        v = self.view
+        if v.sel: v.pick([m["xref"] for m in v.marks(v.sel_page)], v.sel_page)
+        else: v.textsel = [(v.cur, i) for i in range(len(v.words(v.cur)))]; v.viewport().update()
+    def c_addpic(self):
+        f = QFileDialog.getOpenFileName(self, "Choose a picture", self.folder(), "Pictures (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.gif)")[0]
+        if f: key, w, h = self.pdf.add_image(open(f, "rb").read()); self.arm("picture", {"key": key, "w": w, "h": h})
+    def c_replace(self):
+        r = form(self, "Find and replace", [("f", "Find", "text", self.find.text()), ("n", "Replace with", "text"), ("c", "Match capitals", "check"), ("p", "Pages", "text", "all")], "Replace all", "The old words are removed from the file and the new ones put in their place.", check=lambda r: "Type the words to find." if not r["f"] else self.chk(r))
+        if r: k = self.busy(lambda: self.pdf.replace_all(r["f"], r["n"], r["c"], ranges(r["p"], len(self.pdf)))); self.say(f"Replaced {k} place{'s' if k != 1 else ''}." if k else "Those words were not found.")
+    def c_spelling(self):
+        from .spellbox import SpellBox
+        b = SpellBox(self, self.view)
+        if b.step(): b.exec()
+        self.view.hits = []; self.view.refresh(); self.say(b.report())
+    def do_find(self):
+        t = self.find.text().strip(); v = self.view
+        if not v: return
+        if v.hits and getattr(v, "found", "") == (t, self.pdf.rev): self.step_hit(1); return
+        v.hits = [(n, q) for n in range(len(self.pdf)) for q in self.pdf.find(t, n)] if t else []; v.found = (t, self.pdf.rev); v.hit = -1; self.slist.clear()
+        for i, (n, q) in enumerate(v.hits[:2000]): b = G.bbox(q); W = v.words(n); near = [w for w in W if abs(w[0][1]+w[0][3]/2-b[1]-b[3]/2) < b[3]*.5 and b[0]-120 < w[0][0] < b[0]+b[2]+140]; it = QListWidgetItem(f"Page {n+1}\n"+(" ".join(w[1] for w in sorted(near, key=lambda w: w[0][0]))[:110] or t)); it.setData(Qt.UserRole, i); self.slist.addItem(it)
+        if v.hits: self.show_panel("search"); v.hit = next((i for i, h in enumerate(v.hits) if h[0] >= v.cur), 0)-1; self.step_hit(1)
+        elif t: self.found.setText("None"); self.put_floats(); scan = not any(self.pdf.doc[n].get_text().strip() for n in range(min(5, len(self.pdf)))); self.say("Not found. These pages look scanned, so run OCR first." if scan else "Not found.")
+        v.viewport().update()
+    def step_hit(self, k):
+        v = self.view
+        if v and v.hits: self.show_hit((v.hit+k) % len(v.hits)); self.slist.setCurrentRow(v.hit)
+        elif v: self.do_find()
+    def show_hit(self, i): v = self.view; v.hit = i; n, q = v.hits[i]; v.show_box(n, G.bbox(q)); self.found.setText(f"{i+1} of {len(v.hits)}"); self.put_floats()
+    def c_attach(self):
+        f = QFileDialog.getOpenFileName(self, "Attach a file", self.folder())[0]
+        if f:
+            with self.pdf.change("Attach file"): n = os.path.basename(f); have = self.pdf.doc.embfile_names(); n = n if n not in have else f"{len(have)+1} {n}"; self.pdf.doc.embfile_add(n, open(f, "rb").read(), filename=n)
+            self.show_panel("files")
+    def save_attachment(self, name): f = self.ask_save("Save attached file", os.path.basename(name), "All files (*)"); f and write_file(f, self.pdf.doc.embfile_get(name))
+    def del_attachment(self):
+        i = self.alist.currentItem()
+        if i and i.flags() & Qt.ItemIsEnabled:
+            with self.pdf.change("Remove attachment"): self.pdf.doc.embfile_del(i.text())
+    def c_addmark(self):
+        t = self.view.sel_text().replace("\n", " ")[:80]; n = self.view.cur; r = form(self, "Bookmark", [("t", "Name", "text", t or f"Page {n+1}")], "Add")
+        if r and r["t"].strip():
+            toc = self.pdf.doc.get_toc(); i = next((i for i, x in enumerate(toc) if x[2] > n+1), len(toc)); lv = 1 if i == 0 or i >= len(toc) else min(toc[i][0], toc[i-1][0]+1); toc.insert(i, [lv, r["t"].strip(), n+1]); self.pdf.set_toc(toc); self.show_panel("toc")
+    def toc_edit(self, what):
+        i = self.toc.currentItem()
+        if not i: return
+        k = i.data(0, Qt.UserRole)[0]; toc = self.pdf.doc.get_toc(); end = k+1
+        while end < len(toc) and toc[end][0] > toc[k][0]: end += 1
+        if what == "name": r = form(self, "Rename bookmark", [("t", "Name", "text", toc[k][1])], "Save"); 
+        if what == "name":
+            if not r or not r["t"].strip(): return
+            toc[k][1] = r["t"].strip()
+        elif what == "del": del toc[k:end]
+        elif what == "here": toc[k][2] = self.view.cur+1
+        elif what == "in" and k: d = min(1, toc[k-1][0]+1-toc[k][0]); [x.__setitem__(0, x[0]+d) for x in toc[k:end]]
+        elif what == "out" and toc[k][0] > 1: [x.__setitem__(0, x[0]-1) for x in toc[k:end]]
+        elif what == "up":
+            p = k-1
+            while p >= 0 and toc[p][0] > toc[k][0]: p -= 1
+            if p < 0 or toc[p][0] < toc[k][0]: return
+            toc = toc[:p]+toc[k:end]+toc[p:k]+toc[end:]
+        self.pdf.set_toc(toc)
+    def toc_menu(self, p):
+        if not self.toc.itemAt(p): return
+        m = rounded(QMenu(self))
+        for t, c in (("Rename", "name"), ("Point to the page I'm on", "here"), ("Move up", "up"), ("Put inside the one above", "in"), ("Move out a level", "out"), ("Delete", "del")): m.addAction(t).triggered.connect(lambda _=0, c=c: self.toc_edit(c))
+        m.exec(self.toc.mapToGlobal(p))
+
+    # ------------------------------------------------------------ panels
+    def fill_panel(self):
+        if self.doc and self.side.isVisible(): self.mt.start(0 if len(self.pdf) < 60 else 400)
+        if not self.doc or not self.panel.isVisible(): return
+        k = self.key(); p = self.pdf
+        if k == "pages":
+            t = self.thumbs; key = (id(self.doc), len(p))
+            if getattr(self, "tkey", None) != key: self.tkey = key; t.clear(); [t.addItem(self.thumb_item(i)) for i in range(len(p))]; t.setCurrentRow(self.view.cur)
+            self.tq.start(20)
+        elif k == "toc":
+            self.toc.clear(); par = {0: self.toc.invisibleRootItem()}
+            for i, (lv, t, n) in enumerate(p.doc.get_toc()): q = QTreeWidgetItem([t]); q.setData(0, Qt.UserRole, (i, n)); par[max(x for x in par if x < lv)].addChild(q); par = {x: w for x, w in par.items() if x < lv}; par[lv] = q
+            self.toc.expandToDepth(0)
+        elif k == "fields":
+            self.flist.clear()
+            for n in range(len(p)):
+                for f in self.view.fields(n): i = QListWidgetItem(icon({"text": "field", "check": "cbox", "radio": "radio", "combo": "drop", "list": "listbox", "button": "button", "sign": "signfield"}.get(f["kind"], "field")), f["name"]+(f": {f['value']}" if f["value"] and f["kind"] in ("text", "combo", "list") else "")); i.setData(Qt.UserRole, (n, f["box"])); self.flist.addItem(i)
+            self.none(self.flist, "This file has no form fields.")
+        elif k == "sigs":
+            self.glist.clear()
+            for s in self.doc.sigs or []: self.glist.addItem(QListWidgetItem(icon("check" if s["ok"] else "cross", accent="#1b8a3a" if s["ok"] else "#e0232e", ink="#1b8a3a" if s["ok"] else "#e0232e"), f"{s['name']}\n{s['when']:%m/%d/%Y %I:%M %p}\n{s['text']}" if s["when"] else f"{s['name']}\n{s['text']}"))
+            self.none(self.glist, "Press Check to look at the signatures in this file." if p.signed() and self.doc.sigs is None else "This file has no digital signatures.")
+        elif k == "files": self.alist.clear(); [self.alist.addItem(QListWidgetItem(icon("attach"), n)) for n in p.doc.embfile_names()]; self.none(self.alist, "No files are attached.")
+        elif k == "layers":
+            self.llist.blockSignals(True); self.llist.clear()
+            for l in p.doc.layer_ui_configs():
+                i = QListWidgetItem("   "*l["depth"]+l["text"]); i.setData(Qt.UserRole, l["number"]); 
+                if l["type"] != "label": i.setFlags(i.flags() | Qt.ItemIsUserCheckable); i.setCheckState(Qt.Checked if l["on"] else Qt.Unchecked)
+                self.llist.addItem(i)
+            self.none(self.llist, "This file has no layers."); self.llist.blockSignals(False)
+    def none(self, w, t):
+        if not w.count(): i = QListWidgetItem("" if w is self.mlist else t); i.setFlags(Qt.NoItemFlags); w is self.mlist and i.setData(CARD, {"icon": icon("comments", 20, "faint", "faint"), "body": t}); w.addItem(i)
+    def toggle_layer(self, i): self.pdf.doc.set_layer_ui_config(i.data(Qt.UserRole), 0 if i.checkState() == Qt.Checked else 2); self.view.dl.clear(); self.view.tiles.clear(); self.view.viewport().update()
+    def thumb_item(self, i): it = QListWidgetItem(self.blank, str(i+1)); it.setSizeHint(QSize(self.thumbs.gridSize().width()-2, 184)); it.setData(Qt.UserRole, i); it.setTextAlignment(Qt.AlignHCenter); it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled); it.setData(Qt.UserRole+1, -1); return it
+    def draw_thumbs(self):
+        if not self.doc or not self.thumbs.isVisible(): return
+        t, start = self.thumbs, time.time(); area = t.viewport().rect().adjusted(0, -100, 0, 200); rev = f"{self.pdf.rev} {theme.C['accent']}"
+        for i in range(t.count()):
+            it = t.item(i)
+            if it.data(Qt.UserRole+1) == rev or not t.visualItemRect(it).intersects(area): continue
+            if time.time()-start > .04: self.tq.start(15); return
+            it.setData(Qt.UserRole+1, rev)
+            try:
+                k = max(2, self.devicePixelRatioF()); N = int(152*k); w, h = self.pdf.size(i); f = k*138/max(w, h); pm = self.view.list(i).get_pixmap(matrix=fitz.Matrix(f, f), alpha=0); img = QImage(pm.samples, pm.width, pm.height, pm.stride, QImage.Format_RGB888); ic = QIcon()
+                for how in (QIcon.Normal, QIcon.Selected):
+                    im = QPixmap(N, N); im.fill(Qt.transparent); q = QPainter(im); q.setRenderHint(QPainter.Antialiasing); x, y = (N-pm.width)//2, (N-pm.height)//2; R = QRectF(x, y, pm.width, pm.height); q.setPen(Qt.NoPen)
+                    for j in range(5, 0, -1): q.setBrush(QColor(24, 34, 66, 13)); q.drawRoundedRect(R.adjusted(-j, -j+2, j, j+2), j, j)
+                    q.drawImage(x, y, img)
+                    if how == QIcon.Selected: q.setBrush(Qt.NoBrush); q.setPen(QPen(QColor(theme.C["accent"]), 3*k)); q.drawRoundedRect(R.adjusted(-2.5*k, -2.5*k, 2.5*k, 2.5*k), 3*k, 3*k)
+                    q.end(); im.setDevicePixelRatio(k); ic.addPixmap(im, how)
+                it.setIcon(ic)
+            except Exception as e: self.log(e)
+    def drop_thumbs(self, e):
+        t = self.thumbs; e.setDropAction(Qt.IgnoreAction); e.accept(); ns = sorted(i.data(Qt.UserRole) for i in t.selectedItems()); p = e.position().toPoint(); it = t.itemAt(p); at = len(self.pdf)
+        if it: r = t.visualItemRect(it); one = t.viewport().width() < 2*t.gridSize().width(); at = it.data(Qt.UserRole)+((p.y() > r.center().y()) if one else (p.x() > r.center().x()))
+        if ns: new = self.pdf.move_pages(ns, at); t.clearSelection(); [t.item(i).setSelected(True) for i in new]
+    def fill_marks(self):
+        if not self.doc: return
+        at = self.mlist.verticalScrollBar().value(); self.mlist.clear(); f = self.mfilter.text().lower(); last = -1
+        for n in range(len(self.pdf)):
+            for a in self.view.marks(n):
+                if a.get("cad") and not a.get("note"): continue  # drawing, not a comment
+                ty = a["type"]; name = a.get("kind") if ty == "other" else NAMES.get(ty, ty); body = " ".join(x for x in (a.get("text") or G.measured(a), a.get("note")) if x)[:400]; when = (a.get("at_time") or "")[:16]
+                try: t = datetime.datetime.fromisoformat(when); when = f"{t:%b} {t.day}{f', {t.year}' if t.year != datetime.date.today().year else ''}, {t.hour%12 or 12}:{t:%M %p}"
+                except ValueError: when = when.replace("T", " ")
+                meta = ", ".join(x for x in (a.get("author"), when) if x)
+                if f and f not in f"{name} {body} {meta}".lower(): continue
+                if n != last: g = QListWidgetItem(); g.setFlags(Qt.NoItemFlags); g.setData(CARD, {"group": f"Page {n+1}"}); self.mlist.addItem(g); last = n
+                c = a.get("color") or "icon"; c = "#d9a400" if QColor(c).lightness() > 125 and QColor(c).hue() in range(40, 65) else c; i = QListWidgetItem(); i.setData(CARD, {"icon": icon({"ink": "sign", "picture": "image", "other": "note", "text": "textbox"}.get(ty, ty), 20, c, c), "head": name, "body": body, "meta": meta}); i.setData(Qt.UserRole, (n, a["xref"])); self.mlist.addItem(i)
+        self.none(self.mlist, "No comments match." if f else "Markups you add will be listed here."); self.mlist.verticalScrollBar().setValue(at)
+    def drop_mark(self, k): n, x = k; self.view.pick([], n); self.pdf.remove_marks(n, [x]); self.say("Comment deleted. Undo brings it back.")
+    def mark_of(self, i): n, x = i.data(Qt.UserRole); return n, next(a for a in self.view.marks(n) if a["xref"] == x)
+    def to_mark(self, i):
+        if not i.data(Qt.UserRole): return
+        n, a = self.mark_of(i); self.view.set_tool("select"); self.view.show_box(n, G.bounds(a)); self.view.pick([a["xref"]], n)
+
+    # ------------------------------------------------------------ pages
+    def picked_pages(self):
+        s = sorted(i.data(Qt.UserRole) for i in self.thumbs.selectedItems()) if self.thumbs.isVisible() and self.thumbs.count() == len(self.pdf) else []; return s if len(s) > 1 or s == [self.view.cur] else [self.view.cur]
+    def ask_pages(self, title, ok, text="", extra=()):
+        r = form(self, title, [("p", "Pages", "text", say(self.picked_pages()), "1-3, 7 or all"), *extra], ok, text, check=self.chk); return (ranges(r["p"], len(self.pdf)), r) if r else (None, None)
+    def c_insblank(self):
+        n = self.view.cur; w, h = self.pdf.size(n); o = paper(self, "Add a blank page", "Add page", n, len(self.pdf), (round(w/72, 2), round(h/72, 2)))
+        if o: self.pdf.insert_blank(o["at"], o["w"], o["h"], o["n"]); self.view.go(o["at"]); self.say(f"Added {o['n']} blank page{'s' if o['n'] > 1 else ''}.")
+    def c_insfile(self):
+        fs = QFileDialog.getOpenFileNames(self, "Insert pages from", self.folder(), ANY)[0]
+        if not fs: return
+        r = form(self, "Insert pages", [("a", "Put them after page", "int", self.view.cur+1, (0, len(self.pdf)))], "Insert", "Use 0 to put them at the front.")
+        if r: at = r["a"]; self.to_pdfs(fs, lambda L: self.insert_all(L, at))
+    def insert_all(self, L, at):
+        for name, data in L: src = fitz.open(stream=data, filetype="pdf"); self.pdf.insert_pdf(src, at); at += len(src)
+        self.say("Pages inserted.")
+    def c_delpages(self):
+        ns = self.picked_pages()
+        if len(ns) == 1: ns, _ = self.ask_pages("Delete pages", "Delete")
+        if not ns: return
+        if len(ns) >= len(self.pdf): self.say("A PDF needs at least one page."); return
+        self.pdf.delete_pages(ns); self.say(f"Deleted {len(ns)} page{'s' if len(ns) > 1 else ''}. Undo brings {'them' if len(ns) > 1 else 'it'} back.")
+    def c_extract(self):
+        ns, r = self.ask_pages("Extract pages", "Extract", "The pages are saved as a new file.", [("d", "Also delete them from this file", "check"), ("s", "Save each page as its own file", "check")])
+        if not ns: return
+        f = self.ask_save("Save the extracted pages", f"{self.stem()} pages {say(ns)}.pdf", PDFS)
+        if not f: return
+        if r["s"]:
+            for n in ns: write_file(f"{os.path.splitext(f)[0]} - page {n+1}.pdf", self.pdf.extract([n]))
+        else: write_file(f, self.pdf.extract(ns))
+        if r["d"]: self.pdf.delete_pages(ns) if len(ns) < len(self.pdf) else self.say("The pages were saved, but not deleted, because a PDF needs at least one page.")
+        else: self.say("Pages saved."); 
+        if not r["s"]: self.open_path(f)
+    def c_split(self):
+        r = form(self, "Split file", [("h", "How", "choice", "n", [("n", "Every so many pages"), ("b", "At each top bookmark"), ("r", "By page ranges")]), ("n", "Pages in each file", "int", 1, (1, 9999)), ("r", "Ranges, comma between", "text", "", "1-4, 5-9, 10-end")], "Split")
+        if not r: return
+        N = len(self.pdf); toc = [x for x in self.pdf.doc.get_toc() if x[0] == 1 and x[2] > 0]
+        if r["h"] == "n": L = [(f"part {i//r['n']+1}", list(range(i, min(N, i+r["n"])))) for i in range(0, N, r["n"])]
+        elif r["h"] == "b":
+            if not toc: self.say("This file has no bookmarks."); return
+            L = [(re.sub(r'[\\/:*?"<>|]', " ", t[1])[:60], list(range(t[2]-1, max(t[2], toc[i+1][2]-1) if i+1 < len(toc) else N))) for i, t in enumerate(toc)]
+        else:
+            L = [(f"pages {p.strip()}", ranges(p, N)) for p in r["r"].split(",") if p.strip()]
+            if not L or any(not x[1] for x in L): self.say("Those page ranges could not be read."); return
+        d = QFileDialog.getExistingDirectory(self, "Choose a folder for the new files", self.folder())
+        if d: self.busy(lambda: [write_file(os.path.join(d, f"{self.stem()} - {i+1:02d} {t}.pdf"), self.pdf.extract(ns)) for i, (t, ns) in enumerate(L)]); self.say(f"Made {len(L)} files.")
+    def c_reppages(self):
+        f = QFileDialog.getOpenFileName(self, "Take the new page from", self.folder(), PDFS)[0]
+        if not f: return
+        s = fitz.open(f)
+        if s.needs_pass: raise Locked()
+        r = form(self, "Replace page", [("n", "Replace page", "int", self.view.cur+1, (1, len(self.pdf))), ("m", f"With page (of {len(s)})", "int", 1, (1, len(s)))], "Replace"); r and self.pdf.replace(r["n"]-1, s, r["m"]-1)
+    def c_duplicate(self): self.pdf.duplicate(self.picked_pages())
+    def c_movepages(self):
+        ns, r = self.ask_pages("Move pages", "Move", "You can also drag pages in the Pages panel.", [("a", "To after page", "int", len(self.pdf), (0, len(self.pdf)))]); ns and self.pdf.move_pages(ns, r["a"])
+    def c_reverse(self): self.pdf.order_pages(list(range(len(self.pdf)))[::-1])
+    def c_rotL(self): self.pdf.rotate(self.picked_pages(), -90)
+    def c_rotR(self): self.pdf.rotate(self.picked_pages(), 90)
+    def c_uncrop(self): ns, _ = self.ask_pages("Remove crop", "Remove"); ns and self.pdf.uncrop(ns)
+    def c_flatten(self):
+        if sure(self, "Flatten", "Markups and form fields become part of the page. They can no longer be changed one by one.", "Flatten"): self.pdf.flatten()
+    def c_header(self):
+        c = self.cfg.get("hf", {}); T_ = [("tl", "Top left"), ("tc", "Top middle"), ("tr", "Top right"), ("bl", "Bottom left"), ("bc", "Bottom middle"), ("br", "Bottom right")]; r = form(self, "Header and footer", [(k, t, "text", c.get(k, "Page {page} of {pages}" if k == "bc" and not c else "")) for k, t in T_]+[("size", "Text size", "int", c.get("size", 9), (4, 60)), ("color", "Color", "color", "#1c1c1c"), ("p", "Pages", "text", "all"), ("x", "Take the current header and footer off", "check")], "Apply", "You can use {page}, {pages}, {date} and {file}.", check=self.chk)
+        if not r: return
+        if r["x"]: self.say("Removed." if self.pdf.undress("PMhf", "header") else "There was no header to remove."); return
+        self.cfg["hf"] = {k: r[k] for k in ("tl", "tc", "tr", "bl", "bc", "br", "size")}; self.pdf.header(r, ranges(r["p"], len(self.pdf)))
+    def c_bates(self):
+        r = form(self, "Bates numbering", [("prefix", "Before the number", "text", "", "PM-"), ("start", "Start at", "int", 1), ("digits", "Digits", "int", 6, (1, 12)), ("suffix", "After the number", "text"), ("at", "Where", "choice", "br", [("bl", "Bottom left"), ("bc", "Bottom middle"), ("br", "Bottom right"), ("tl", "Top left"), ("tr", "Top right")]), ("size", "Text size", "int", 10, (4, 60)), ("p", "Pages", "text", "all")], "Number pages", "This takes the place of any header or footer added before.", check=self.chk)
+        if r: r[r["at"]] = "{bates}"; self.pdf.header(r, ranges(r["p"], len(self.pdf)))
+    def c_watermark(self):
+        r = form(self, "Watermark", [("text", "Words", "text", "DRAFT"), ("color", "Color", "color", "#e0232e"), ("o", "Strength (percent)", "int", 18, (3, 100)), ("diagonal", "Corner to corner", "check", True), ("under", "Behind the page contents", "check"), ("p", "Pages", "text", "all"), ("x", "Take the current watermark off", "check")], "Apply", check=self.chk)
+        if r and r["x"]: self.say("Removed." if self.pdf.undress("PMwm", "watermark") else "There was no watermark made by this program.")
+        elif r and r["text"].strip(): r["op"] = r["o"]/100; self.pdf.watermark(r, ranges(r["p"], len(self.pdf)))
+    def c_background(self):
+        r = form(self, "Background", [("c", "Color", "color", "#fff8e0"), ("p", "Pages", "text", "all"), ("x", "Take the current background off", "check")], "Apply", check=self.chk)
+        if r and r["x"]: self.pdf.undress("PMbg", "background")
+        elif r: self.pdf.background(r["c"], ranges(r["p"], len(self.pdf)))
+
+    # ------------------------------------------------------------ measuring and lists
+    def c_scale(self):
+        n = self.view.cur; cur = self.pdf.scales.get(n, {}).get("name"); r = form(self, "Set scale", [("s", "Drawing scale", "choice", cur, [("*", "Measure a known distance"), ("", "No scale (size on paper)")]+[s[0] for s in G.SCALES]), ("a", "Use for every page", "check", False)], text="Pick the scale printed on the drawing, or measure something whose size you know. If the sheet was printed smaller or larger than it was drawn, measure a known distance.")
+        if not r: return
+        if r["s"] == "*": self.run("t:length"); self.view.calib = True; self.say("Draw a line along a distance you know.", 8000)
+        else: s = next((s for s in G.SCALES if s[0] == r["s"]), None); self.put_scale({"k": s[1], "sys": s[2], "name": s[0]} if s else None, n, r["a"])
+    def c_csv(self):
+        import csv, io
+        f = self.ask_save("Export list", self.stem()+" markups.csv", "Spreadsheet (*.csv)")
+        if not f: return
+        o = io.StringIO(); w = csv.writer(o); w.writerow(["Page", "Type", "Text", "Comment", "Measured", "Author", "Date"]); safe = lambda s: "'"+s if s[:1] in "=+-@" and s else s
+        for n in range(len(self.pdf)):
+            for a in self.view.marks(n): w.writerow([n+1, a.get("kind") or NAMES.get(a["type"], a["type"]), safe(a.get("text") or ""), safe(a.get("note") or ""), G.measured(a), safe(a.get("author") or ""), (a.get("at_time") or "").replace("T", " ")])
+        write_file(f, o.getvalue().encode("utf-8-sig")); self.say("List saved. It opens in Excel.")
+    def c_compare(self):
+        if self.doc: new = QFileDialog.getOpenFileName(self, "Choose the older version to compare with", self.folder(), PDFS)[0]; pair = (new, None)
+        else: self.say("Open the newer version first, then press Compare."); return
+        if not pair[0]: return
+        a, b = Pdf(path=pair[0]), self.pdf; self.busy(self._compare, a, b)
+    def _compare(self, a, b):
+        from PIL import Image
+        out = fitz.open(); diff = []
+        for n in range(max(len(a), len(b))):
+            W, H = (b if n < len(b) else a).size(n); dpi = min(150, int(5200/max(W, H)*72)); im = []
+            for p in (a, b):
+                if n < len(p): pm = p.doc[n].get_pixmap(matrix=fitz.Matrix(W*dpi/72/p.size(n)[0], H*dpi/72/p.size(n)[1]), colorspace=fitz.csGRAY); im.append(Image.frombytes("L", (pm.width, pm.height), pm.samples))
+                else: im.append(None)
+            s = next(i for i in im if i).size; A, B = (i.resize(s) if i and i.size != s else i or Image.new("L", s, 255) for i in im); from PIL import ImageChops
+            d = ImageChops.difference(A, B).point(lambda v: 255 if v > 90 else 0).histogram()[255]; d > s[0]*s[1]*2e-5 and diff.append(n+1); g = ImageChops.darker(A, B); soft = lambda c, o: ImageChops.lighter(c, g); import io; o = io.BytesIO(); Image.merge("RGB", (B, g, A)).save(o, "PNG"); pg = out.new_page(width=W, height=H); pg.insert_image(pg.rect, stream=o.getvalue())
+        q = Pdf(data=out.tobytes(deflate=True), name=f"Compare {b.name}"); q.dirty = False; self.add_doc(q); tell(self, "Compare", "Red shows what was removed, blue shows what was added, and black is the same in both.\n\n"+(f"Pages with changes: {', '.join(map(str, diff[:60]))}." if diff else "No differences were found."))
+
+    # ------------------------------------------------------------ forms
+    def c_detect(self):
+        items = [(n, o) for n in range(len(self.pdf)) for o in self.pdf.detect_fields(n)]
+        if not items: self.say("No blank lines or boxes were found."); return
+        if sure(self, "Find fields", f"Found {len(items)} places that look like form fields. Add them? You can move or delete any of them after.", "Add fields"): self.busy(self.pdf.add_fields, items); self.run("t:fields"); self.show_panel("fields")
+    def c_reset(self): self.pdf.reset_form()
+    def c_exportform(self):
+        f = self.ask_save("Export form data", self.stem()+" data.csv", "Spreadsheet (*.csv);;JSON (*.json)")
+        if f: self.write_rows(f, [(self.pdf.name, self.pdf.form_values())]); self.say("Form data saved.")
+    def write_rows(self, f, rows):
+        import csv, io
+        if f.endswith(".json"): write_file(f, json.dumps(rows[0][1], indent=1).encode()); return
+        ks = list(dict.fromkeys(k for _, v in rows for k in v)); o = io.StringIO(); w = csv.writer(o); w.writerow(["File"]+ks); safe = lambda s: "'"+s if re.match(r"[=@]|[+-](?![\d.])", s) else s; [w.writerow([n]+[safe(str(v.get(k, ""))) for k in ks]) for n, v in rows]; write_file(f, o.getvalue().encode("utf-8-sig"))
+    def c_importform(self):
+        import csv
+        f = QFileDialog.getOpenFileName(self, "Import form data", self.folder(), "Form data (*.csv *.json)")[0]
+        if not f: return
+        if f.endswith(".json"): v = json.load(open(f, encoding="utf-8-sig"))
+        else: v = next(csv.DictReader(open(f, encoding="utf-8-sig", newline="")), {})
+        k = self.pdf.fill_values(v); self.say(f"Filled in {k} fields." if k else "No field names matched.")
+    def c_formsheet(self):
+        fs = QFileDialog.getOpenFileNames(self, "Choose the filled-in forms", self.folder(), PDFS)[0]
+        if not fs: return
+        f = QFileDialog.getSaveFileName(self, "Save the sheet", os.path.join(self.folder(), "Form answers.csv"), "Spreadsheet (*.csv)")[0]
+        if f: self.write_rows(f, [(os.path.basename(p), Pdf(path=p).form_values()) for p in fs]); self.say(f"Collected {len(fs)} forms.")
+
+    # ------------------------------------------------------------ protecting and signing
+    def c_password(self):
+        r = form(self, "Password", [("a", "Password to open", "password"), ("b", "Type it again", "password"), ("o", "Password to change permissions (optional)", "password"), ("pr", "Allow printing", "check", True), ("cp", "Allow copying text", "check", True), ("ed", "Allow changes", "check", True)], "Save a protected copy", "Keep the password somewhere safe. A lost password can't be recovered.", check=lambda r: "The two passwords are not the same." if r["a"] != r["b"] else "Type a password." if not r["a"] and not r["o"] else "Limits on printing, copying or changes need the second password." if not all((r["pr"], r["cp"], r["ed"])) and not r["o"] else None)
+        if not r: return
+        f = self.ask_save("Save protected copy", self.stem()+" protected.pdf", PDFS)
+        if f: perm = fitz.PDF_PERM_ACCESSIBILITY | (fitz.PDF_PERM_PRINT | fitz.PDF_PERM_PRINT_HQ if r["pr"] else 0) | (fitz.PDF_PERM_COPY if r["cp"] else 0) | (fitz.PDF_PERM_MODIFY | fitz.PDF_PERM_ANNOTATE | fitz.PDF_PERM_FORM | fitz.PDF_PERM_ASSEMBLE if r["ed"] else 0); write_file(f, self.pdf.data(password=r["a"], owner=r["o"] or None, perm=perm)); self.say("The protected copy is saved. The file you have open is unchanged.", 7000)
+    def c_nopassword(self):
+        if not self.pdf.protected: self.say("This file has no password."); return
+        self.pdf.new_pw = ""; self.pdf.dirty = True; self.sync(); self.say("The password comes off when you save.")
+    def c_redactfind(self):
+        r = form(self, "Find and mark", [("t", "Words to remove", "text", self.find.text())], "Mark all")
+        if not r or not r["t"].strip(): return
+        L = [(n, self.view.new({"type": "redact", "quads": [q], "color": "#000000"}, n)) for n in range(len(self.pdf)) for q in self.pdf.find(r["t"].strip(), n)]
+        if L: self.pdf.add_marks(L); self.say(f"Marked {len(L)} places. Check them, then press Apply.")
+        else: self.say("Those words were not found.")
+    def c_redactgo(self):
+        k = sum(m["type"] == "redact" for n in range(len(self.pdf)) for m in self.view.marks(n))
+        if not k: self.say("Mark something with Redact first."); return
+        if sure(self, "Apply redactions", f"Remove what is under {k} mark{'s' if k > 1 else ''}? Text, pictures and lines there are taken out of the file. Once you save, they can't be brought back.", "Remove"): self.busy(self.pdf.apply_redactions); self.say("Removed. Save under a new name to keep your original.", 7000)
+    def c_sanitize(self):
+        if sure(self, "Clean file", "This removes hidden information: author and title details, attached files, scripts, and thumbnails.", "Clean"): self.pdf.sanitize(); self.say("Hidden information removed.")
+    def digital_id(self):
+        """-> a loaded signer, or None"""
+        from . import sign
+        ids = [p for p in self.cfg["ids"] if os.path.exists(p)]; how = "new" if not ids else ids[0]; r = form(self, "Digital ID", [("i", "Sign with", "choice", how, [(p, os.path.basename(p)) for p in ids]+[("new", "Make a new digital ID"), ("file", "Use an ID file I have (.pfx or .p12)")]), ("p", "Its password", "password")], "Next", "A digital ID shows who signed and whether the file changed later. An ID made here is not confirmed by an outside authority, so other people's programs will show the signer as not verified.", check=lambda r: "Type the password for this ID." if r["i"] not in ("new", "file") and not r["p"] else None)
+        if not r: return
+        path, pw = r["i"], r["p"]
+        if path == "file":
+            path = QFileDialog.getOpenFileName(self, "Choose your digital ID", "", "Digital ID (*.pfx *.p12)")[0]
+            if not path: return
+            if not pw:
+                q = form(self, "Digital ID", [("p", "Password", "password")]); pw = q["p"] if q else None
+                if pw is None: return
+        if path == "new":
+            q = form(self, "Make a digital ID", [("n", "Your name", "text", self.author()), ("o", "Company", "text"), ("e", "Email (optional)", "text"), ("p", "Choose a password", "password"), ("q", "Type it again", "password")], "Make ID", check=lambda q: "Type your name." if not q["n"].strip() else "Use a password of at least 6 characters." if len(q["p"]) < 6 else "The two passwords are not the same." if q["p"] != q["q"] else None)
+            if not q: return
+            d = os.path.join(self.home, "ids"); os.makedirs(d, exist_ok=True); path = os.path.join(d, re.sub(r"[^\w .-]", "_", q["n"].strip())+".pfx"); i = 2
+            while os.path.exists(path): path = re.sub(r"( \d+)?\.pfx$", f" {i}.pfx", path); i += 1
+            pw = q["p"]; self.busy(sign.make_id, path, pw, q["n"].strip(), q["o"].strip(), q["e"].strip())
+        s = sign.load(path, pw); self.cfg["ids"] = [path]+[x for x in self.cfg["ids"] if x != path]; self.save_cfg(); return s
+    def c_certsign(self): self.sign_with_id()
+    def sign_with_id(self, field=None):
+        from . import sign
+        try: s = self.digital_id()
+        except ValueError as e: self.say(str(e)); return
+        if not s: return
+        r = form(self, "Sign", [("w", "Reason (optional)", "text"), ("c", "Certify: allow only form filling and signing after this", "check")], "Sign and save", ("The signature goes in the field you clicked. " if field else "The signature goes at the bottom left of the page you are on. ")+"The signed file is saved as a new file.")
+        if not r: return
+        f = self.ask_save("Save signed file", self.stem()+" signed.pdf", PDFS)
+        if not f: return
+        p = self.pdf; n = self.view.cur; w, h = p.size(n); page = p.doc[n]; k = self.view.k(n); b = G.bbox([G.app(p.M(page), c) for c in G.corners([24*k, h-84*k, 210*k, 60*k])]); data = p.current(); pw = p.new_pw if p.new_pw is not None else p.keep_pw
+        out = self.busy(lambda: sign.sign(data, s, field, n, (b[0], b[1], b[0]+b[2], b[1]+b[3]), r["w"].strip(), certify=r["c"], pdf_password=pw)); write_file(f, out); self.say("Signed and saved."); i = next((i for i in range(1, self.body.count()) if self.body.widget(i).pdf.path == f), None)
+        if i: self.body.widget(i).pdf.dirty = False; self.close_doc(i)
+        self.open_path(f) if not pw else self.add_doc(Pdf(path=f, password=pw)); self.c_checksign()
+    def c_checksign(self):
+        from . import sign
+        p = self.pdf; self.doc.sigs = self.busy(sign.check, p.raw, (), p.keep_pw); self.show_panel("sigs")
+        if p.dirty and self.doc.sigs: self.say("You have changed this file since opening it. The check covers the saved version.")
+        elif not self.doc.sigs: self.say("This file has no digital signatures.")
+
+    # ------------------------------------------------------------ background jobs: OCR and conversion
+    def job_text(self): return self.jobs[0]["text"] if self.jobs else ""
+    def job(self, spec, text, done, data=None):
+        d = tempfile.mkdtemp(prefix="pm-"); src = os.path.join(d, "in.pdf")
+        if data is not None:
+            with open(src, "wb") as f: f.write(data)
+            spec["file"] = src
+        spec.setdefault("out", os.path.join(d, "out.json")); j = os.path.join(d, "job.json"); json.dump(spec, open(j, "w", encoding="utf-8")); p = QProcess(self); o = {"p": p, "text": text, "stop": False, "err": ""}; self.jobs.append(o); p.setWorkingDirectory(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); exe = sys.executable
+        if exe.lower().endswith("pythonw.exe"): exe = exe[:-5]+".exe"
+        def read():
+            for l in bytes(p.readAllStandardOutput()).decode("utf-8", "replace").splitlines():
+                m = re.match(r"P (\d+) (\d+)", l)
+                if m: self.prog.setMaximum(int(m[2])); self.prog.setValue(int(m[1])); o["text"] = f"{text}: page {min(int(m[1])+1, int(m[2]))} of {m[2]}"; self.status.setText(o["text"]); self.put_floats()
+                if l.startswith("E "): o["err"] = l[2:]
+        def end(code, *_):
+            if o not in self.jobs: return
+            read(); self.jobs.remove(o); self.sync(); import shutil
+            try:
+                if o["stop"]: self.say("Stopped.")
+                elif code: self.log(RuntimeError(o["err"]+bytes(p.readAllStandardError()).decode("utf-8", "replace")[-1500:])); self.say("That did not work: "+(o["err"] or "the job ended early")[:200])
+                else: done(spec["out"])
+            except Exception as e: self.log(e); self.say("That did not work: "+str(e)[:200])
+            finally: shutil.rmtree(d, ignore_errors=True)
+        p.readyReadStandardOutput.connect(read); p.finished.connect(end); p.errorOccurred.connect(lambda e: e == QProcess.FailedToStart and end(1)); self.working(text); p.start(exe, ["-m", "pmpdf.worker", j])
+    def stop_job(self):
+        for o in list(self.jobs): o["stop"] = True; o["p"].kill()
+    def c_ocr(self):
+        if self.jobs: self.say("Another job is still running."); return
+        N = len(self.pdf); langs = sorted(f[:-12] for f in os.listdir(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tessdata")) if f.endswith(".traineddata")); r = form(self, "Recognize text (OCR)", [("p", "Pages", "text", "all"), ("s", "Skip pages that already have text", "check", True)]+([("l", "Language", "choice", "eng", langs)] if len(langs) > 1 else []), "Start", "This reads scanned pages so you can search, copy and highlight the words. How the pages look does not change.", check=self.chk)
+        if not r: return
+        d, rev = self.doc, self.pdf.rev
+        def done(out):
+            res = {int(k): v for k, v in json.load(open(out, encoding="utf-8")).items() if v["words"]}
+            if d not in [self.body.widget(i) for i in range(1, self.body.count())]: return
+            if d.pdf.rev != rev and len(d.pdf) != N: self.say("The pages changed while the text was being read. Please run OCR again."); return
+            if not res: self.say("No new text was found on those pages."); return
+            self.busy(d.pdf.add_ocr, res); self.say(f"Done. Read {sum(len(v['words']) for v in res.values())} words on {len(res)} page{'s' if len(res) > 1 else ''}.")
+        self.job({"task": "ocr", "pages": ranges(r["p"], N), "skip": r["s"], "lang": r.get("l", "eng")}, "Reading text", done, self.pdf.data(password="", garbage=0))
+    def convert(self, k):
+        if self.jobs: self.say("Another job is still running."); return
+        name, filt, ext = {"word": ("Word", "Word document (*.docx)", ".docx"), "excel": ("Excel", "Excel workbook (*.xlsx)", ".xlsx"), "ppt": ("PowerPoint", "PowerPoint (*.pptx)", ".pptx"), "images": ("pictures", "PNG picture (*.png);;JPEG picture (*.jpg);;TIFF picture (*.tif)", ".png"), "text": ("text", "Text (*.txt)", ".txt")}[k]
+        r = form(self, f"Export to {name}", [("p", "Pages", "text", "all")]+([("d", "Sharpness (dots per inch)", "int", 200, (36, 600))] if k == "images" else []), "Next", {"word": "Text, tables and pictures are rebuilt for editing. Simple pages come out closest. Drawings are kept as pictures.", "excel": "Each page becomes a sheet laid out like the page, with real numbers you can add up. Schedules on large drawings get their own sheets.", "ppt": "Each page becomes a slide with words you can edit."}.get(k, ""), check=self.chk)
+        if not r: return
+        f = self.ask_save(f"Export to {name}", self.stem()+ext, filt)
+        if not f: return
+        f = f if os.path.splitext(f)[1] else f+ext
+        def done(out):
+            if k != "images" and sure(self, "Export finished", f"{os.path.basename(out)} is ready.", "Open it"): QDesktopServices.openUrl(QUrl.fromLocalFile(out))
+            elif k == "images": self.say("Pictures saved.")
+        self.job({"task": k, "pages": ranges(r["p"], len(self.pdf)), "out": f, "dpi": r.get("d", 200)}, f"Exporting to {name}", done, self.pdf.data(password="", garbage=0))
+    def c_shrink(self):
+        r = form(self, "Reduce file size", [("q", "Pictures", "choice", "150", [("200", "Good for printing (200 dpi)"), ("150", "Balanced (150 dpi)"), ("96", "Smallest, for email (96 dpi)")])], "Reduce")
+        if r: a, b = self.busy(self.pdf.shrink, int(r["q"]), 60 if r["q"] == "96" else 75); self.say(f"{a/1e6:.2f} MB is now {b/1e6:.2f} MB. Save to keep it." if b < a*.98 else "This file is already about as small as it can be.", 8000)
+
+    # ------------------------------------------------------------ making PDFs
+    def c_new(self):
+        o = paper(self, "New blank PDF", "Create")
+        if o: d = fitz.open(); [d.new_page(width=o["w"], height=o["h"]) for _ in range(o["n"])]; q = self.add_doc(Pdf(data=d.tobytes())); q.view.set_fit("page")
+    def c_fromfiles(self): fs = QFileDialog.getOpenFileNames(self, "Choose files", self.folder(), ANY)[0]; fs and self.make_pdf(fs)
+    def make_pdf(self, fs):
+        def done(L):
+            for f, (name, data) in zip(fs, L): q = Pdf(data=data, name=os.path.splitext(os.path.basename(f))[0]+".pdf"); q.dirty = True; self.add_doc(q); self.sync()
+        self.to_pdfs(fs, done)
+    def c_fromclip(self):
+        im = QApplication.clipboard().image()
+        if im.isNull(): self.say("Copy a picture first."); return
+        from .dialogs import png
+        self.add_doc(Pdf(data=self.pic_pdf(png(im)), name="Clipboard.pdf")).pdf.dirty = True; self.sync()
+    def pic_pdf(self, data, kind=None):
+        i = fitz.open(stream=data, filetype=kind or "png"); out = fitz.open("pdf", i.convert_to_pdf()); return out.tobytes(garbage=3, deflate=True)
+    def to_pdfs(self, fs, done):
+        """Turn any mix of files into PDFs. Office files need Word, Excel or PowerPoint on this PC."""
+        got = {}
+        off = [f for f in fs if f.lower().endswith(OFFICE)]; tmp = tempfile.mkdtemp(prefix="pm-") if off else None
+        def finish():
+            import shutil; bad = [f for f in off if f not in got]; tmp and shutil.rmtree(tmp, ignore_errors=True); self.sync()
+            if bad: tell(self, "Office file not converted", "Could not convert: "+", ".join(os.path.basename(f) for f in bad)+".\n\nTurning Word, Excel and PowerPoint files into a PDF uses Microsoft Office, so it has to be installed on this PC.")
+            L = [(f, got[f]) for f in fs if f in got]; L and done(L)
+        for f in fs:
+            if f in off: continue
+            e = os.path.splitext(f)[1].lower()
+            if e == ".pdf":
+                d = fitz.open(f)
+                if d.needs_pass: raise Locked()
+                got[f] = open(f, "rb").read()
+            else: got[f] = self.busy(lambda: fitz.open("pdf", fitz.open(f, filetype="txt" if e == ".txt" else None).convert_to_pdf()).tobytes(garbage=3, deflate=True))
+        if not off: finish(); return
+        ps = os.path.join(tmp, "go.ps1"); lst = os.path.join(tmp, "list.txt"); open(lst, "w", encoding="utf-8-sig").write("\n".join(f"{os.path.abspath(f)}|{os.path.join(tmp, str(i)+'.pdf')}" for i, f in enumerate(off)))
+        open(ps, "w", encoding="utf-8-sig").write(r"""param($list)
+$w=$null;$x=$null;$p=$null
+foreach($l in Get-Content -LiteralPath $list -Encoding UTF8){ $a,$b=$l.Split('|'); $e=[IO.Path]::GetExtension($a).ToLower()
+ try {
+  if($e -in '.docx','.doc','.rtf'){ if(!$w){$w=New-Object -ComObject Word.Application;$w.Visible=$false;$w.DisplayAlerts=0;$w.AutomationSecurity=3}; $d=$w.Documents.Open($a,$false,$true); $d.ExportAsFixedFormat($b,17); $d.Close($false) }
+  elseif($e -in '.xlsx','.xls'){ if(!$x){$x=New-Object -ComObject Excel.Application;$x.Visible=$false;$x.DisplayAlerts=$false;$x.AutomationSecurity=3}; $d=$x.Workbooks.Open($a,0,$true); $d.ExportAsFixedFormat(0,$b); $d.Close($false) }
+  else { if(!$p){$p=New-Object -ComObject PowerPoint.Application;$p.AutomationSecurity=3}; $d=$p.Presentations.Open($a,-1,0,0); $d.SaveAs($b,32); $d.Close() }
+ } catch { Write-Output $_.Exception.Message }
+}
+if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
+""")
+        q = QProcess(self); self.working("Converting with Microsoft Office"); fired = []
+        def end(*_):
+            if fired: return
+            fired.append(1)
+            for i, f in enumerate(off):
+                p = os.path.join(tmp, f"{i}.pdf")
+                if os.path.exists(p): got[f] = open(p, "rb").read()
+            finish()
+        q.finished.connect(end); q.errorOccurred.connect(lambda e: end()); q.start("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps, lst])
+    def c_combine(self):
+        b = OrderBox(self, "Combine files", [self.pdf.path] if self.pdf and self.pdf.path else [], ANY)
+        if not b.exec() or not b.files(): return
+        def done(L):
+            out = fitz.open(); toc = []
+            for f, data in L: s = fitz.open(stream=data, filetype="pdf"); toc.append([1, os.path.splitext(os.path.basename(f))[0], len(out)+1]); toc += [[x[0]+1, x[1], x[2]+len(out)] for x in s.get_toc() if x[2] > 0]; out.insert_pdf(s, widgets=True)
+            out.set_toc(toc); q = Pdf(data=out.tobytes(garbage=3, deflate=True), name="Combined.pdf"); q.dirty = True; self.add_doc(q); self.sync(); self.say(f"Combined {len(L)} files. Save to keep the result.")
+        self.to_pdfs(b.files(), done)
+    def c_sample(self):
+        p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sample.pdf"); q = Pdf(data=open(p, "rb").read(), name="Sample drawing and form.pdf"); self.add_doc(q)
+
+    # ------------------------------------------------------------ printing and the rest
+    def c_print(self):
+        from .printing import PrintBox
+        b = self.busy(lambda: PrintBox(self, self.pdf, self.view, ranges))
+        if b.exec() != PrintBox.Accepted: return
+        self.print_with(b)
+    def print_with(self, b):
+        to = None
+        if not b.printer.currentData():
+            to = self.ask_save("Save the printed copy", os.path.splitext(self.pdf.name)[0]+" printed.pdf", PDFS)
+            if not to: return
+            b.pr.setOutputFileName(to)
+        done = b.run(self); self.say("Stopped." if not done else "Saved." if to else "Sent to the printer.")
+    def c_mail(self):
+        if self.pdf.dirty or not self.pdf.path: self.say("Save the file first, then email it."); return
+        s = f"$o=New-Object -ComObject Outlook.Application;$m=$o.CreateItem(0);[void]$m.Attachments.Add('{self.pdf.path.replace(chr(39), chr(39)*2)}');$m.Display()"; p = QProcess(self)
+        def end(c, *_): c and (subprocess.Popen(["explorer", "/select,", os.path.normpath(self.pdf.path)]), self.say("Outlook could not be started, so the file's folder was opened. Drag the file into your email.", 8000))
+        p.finished.connect(end); p.start("powershell.exe", ["-NoProfile", "-Command", "$ErrorActionPreference='Stop';"+s])
+    def c_props(self):
+        p = self.pdf; m = p.doc.metadata or {}; when = lambda s: Pdf._when(s).replace("T", " ") or "Not given"; fonts = sorted({f[3].split("+")[-1] for n in range(min(len(p), 60)) for f in p.doc[n].get_fonts()}); size = os.path.getsize(p.path) if p.path and os.path.exists(p.path) else 0
+        r = form(self, "Document details", [("title", "Title", "text", m.get("title")), ("author", "Author", "text", m.get("author")), ("subject", "Subject", "text", m.get("subject")), ("keywords", "Keywords", "text", m.get("keywords")), ("a", "File", "label", p.path or "Not saved yet"), ("b", "Pages", "label", f"{len(p)}"+(f", {size/1e6:.2f} MB" if size else "")), ("c", "Made", "label", when(m.get("creationDate"))+(f" with {m['creator']}" if m.get("creator") else "")), ("d", "Fonts", "label", ", ".join(fonts)[:400] or "None"), ("e", "Password", "label", "Yes" if p.protected else "No")], "Save")
+        if r and any(r[k] != (m.get(k) or "") for k in ("title", "author", "subject", "keywords")):
+            with p.change("Change details"): p.doc.set_metadata({**m, **{k: r[k] for k in ("title", "author", "subject", "keywords")}})
+    def c_actual(self): self.view.set_zoom(1.0)
+    def c_full(self):
+        if self.win.full if self.win else self.isFullScreen(): self.leave_full()
+        else:
+            self.was_big = self.win.big() if self.win else self.isMaximized()
+            if self.win: self.win.full = True
+            self.showFullScreen()
+    def leave_full(self):
+        if self.win: self.win.full = False
+        self.showNormal(); getattr(self, "was_big", False) and (self.win.fill() if self.win else self.showMaximized())
+    def c_settings(self):
+        r = self.settings_box()
+        if r: self.cfg.update(name=r["n"].strip(), stay=r["s"], spell=r["w"], caps=r["c"]); self.stay.setChecked(r["s"]); r["x"] and self.cfg["signs"].clear(); r["y"] and self.cfg["styles"].clear(); self.save_cfg(); spell.S.setup(self.home, r["w"], r["c"]); spell.refresh(); self.doc and (self.view.caches.clear(), self.view.viewport().update()); self.sync()
+    def settings_box(self):
+        was = self.cfg.get("theme", "blue")
+        def pick(k): self.cfg["theme"] = k; self.recolor()
+        r = settings(self, was, pick, [("n", "Your name on markups", "text", self.author()), ("s", "Stay on a tool after each markup", "check", self.cfg["stay"]), ("w", "Check spelling as I type", "check", self.cfg.get("spell", True)), ("c", "Skip words in capital letters", "check", self.cfg.get("caps", False)), ("x", "Forget my saved signature and initials", "check", False), ("y", "Go back to the original markup colors and sizes", "check", False)])
+        if not r and self.cfg.get("theme", "blue") != was: pick(was)
+        return r
+    def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen. Hold the middle mouse button to move the page.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
+    def c_about(self): tell(self, "About", f"<img src='{ROOT}/logo.png' width=300>\n\n{APP}\nVersion {__version__}\n\nWritten in Python. Your files stay on this PC.\n\nIt uses PyMuPDF and MuPDF (AGPL 3), Tesseract, Qt and PySide6 (LGPL 3), pyHanko, the SCOWL word list, the Barlow font (OFL) and other open source parts. Their licenses, and this program's own source code, are in the folder where the program is installed.")

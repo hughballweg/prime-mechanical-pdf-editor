@@ -1,0 +1,797 @@
+"""The page view: drawing pages, picking and moving things, the drawing tools, typing into fields and into page text."""
+import copy, math, time
+import fitz
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QComboBox, QLineEdit, QListWidget, QPlainTextEdit, QToolTip
+from . import geom as G, snap, spell, theme
+
+GAP, PADV, TILE, UNIT = 18, 24, 512, 96/72
+TOP, BOTTOM = 62, 78  # room for the bars that float over the page
+DRAG = {"rect", "ellipse", "cloud", "text", "callout", "line", "arrow", "pen", "redact", "crop", "linkbox", "snap", "zoombox", "check", "cross", "dot", "eraser", "addtext"} | {f"f:{k}" for k in ("text", "check", "radio", "combo", "list", "button", "date", "sign")}
+CLICKS = {"polyline", "polygon", "polycloud", "perimeter", "area", "count"}
+# tools that draw to scale: what they make, and how many points they take (0 = as many as you like)
+CAD = {"length": ("length", 2), "cad:line": ("line", 2), "cad:poly": ("polyline", 0), "cad:rect": ("rect", 2), "cad:circle": ("ellipse", 2), "cad:arc": ("arc", 3), "cad:duct": ("duct", 0), "cad:angle": ("angle", 3)}
+TEXTY = {"highlight", "underline", "strike", "squiggly"}
+SEL, TINT = theme.live("accent"), QColor(214, 232, 248)
+
+
+class Editor(QPlainTextEdit):
+    """Text typed straight onto the page."""
+    def __init__(self, view, done, live=None):
+        super().__init__(view.viewport()); self.done, self.live, self.over = done, live, False; self.setFrameShape(QPlainTextEdit.NoFrame); self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.document().setDocumentMargin(0)
+    def finish(self, keep=True):
+        if self.over: return
+        self.over = True; t = self.toPlainText(); self.hide(); self.deleteLater(); self.done(t if keep else None)
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape: self.finish(False)
+        elif e.key() in (Qt.Key_Return, Qt.Key_Enter) and (e.modifiers() & Qt.ControlModifier or getattr(self, "one", False)): self.finish()
+        else: super().keyPressEvent(e)
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if e.reason() not in (Qt.PopupFocusReason, Qt.ActiveWindowFocusReason): QTimer.singleShot(0, self.finish)
+
+
+class View(QAbstractScrollArea):
+    page_changed = Signal(int); zoom_changed = Signal(); picked = Signal(); tool_done = Signal(); asked = Signal(str, object); note = Signal(str)
+
+    def __init__(self, pdf, app):
+        super().__init__(); self.pdf, self.app = pdf, app; self.z, self.fit, self.mode = 1.0, "width", "scroll"; self.cur = 0; self.tool, self.prev_tool = "select", "select"; self.rects, self.dl, self.tiles, self.queue = [], {}, {}, []; self.sel, self.sel_page = [], 0; self.fsel = None; self.textsel = []; self.hits, self.hit = [], -1; self.drag = None; self.pts = []; self.mouse = QPointF(); self.editor = None; self.fedit = None; self.caches = {}; self.hover = None; self.imgs = {}; self.shape_rev = None; self.calib = False; self.cp, self.cp_page, self.typed, self.cdown, self.spot, self.geo, self.asked_scale = [], 0, "", None, None, {}, False
+        self.setFrameShape(QAbstractScrollArea.NoFrame); self.viewport().setMouseTracking(True); self.setFocusPolicy(Qt.StrongFocus); self.setAcceptDrops(True); self.viewport().setAcceptDrops(False); self.timer = QTimer(self); self.timer.setSingleShot(True); self.timer.timeout.connect(self._work); self.verticalScrollBar().setSingleStep(40); self.horizontalScrollBar().setSingleStep(40); self.layout_pages()
+
+    # ------------------------------------------------------------ layout
+    def dpr(self): return self.devicePixelRatioF()
+    def layout_pages(self, keep=None):
+        n = len(self.pdf); self.cur = min(self.cur, n-1); sizes = [self.pdf.size(i) for i in range(n)]; vw, vh = max(50, self.viewport().width()), max(50, self.viewport().height()); two = "two" in self.mode; one = "scroll" not in self.mode
+        if self.fit:
+            a = self.cur-self.cur % 2 if two else self.cur; g = range(a, min(n, a+2)) if two else [self.cur]; w = sum(sizes[i][0] for i in g); h = max(sizes[i][1] for i in g); zw = (vw-2*PADV-(GAP if two else 0))/w/UNIT; self.z = max(.05, min(16, zw if self.fit == "width" else min(zw, (vh-TOP-BOTTOM)/h/UNIT))); self.zoom_changed.emit()
+        s = self.z*UNIT; self.rects = [None]*n; y = TOP; W = 0; rows = [[i for i in (j, j+1) if i < n] for j in range(0, n, 2)] if two else [[i] for i in range(n)]
+        if one: rows = [r for r in rows if self.cur in r]
+        for r in rows:
+            W = max(W, sum(sizes[i][0]*s for i in r)+GAP*(len(r)-1))
+        W = max(W+2*PADV, vw)
+        for r in rows:
+            rw = sum(sizes[i][0]*s for i in r)+GAP*(len(r)-1); x = (W-rw)/2; rh = max(sizes[i][1]*s for i in r)
+            for i in r: self.rects[i] = QRectF(round(x), round(y+(rh-sizes[i][1]*s)/2), sizes[i][0]*s, sizes[i][1]*s); x += sizes[i][0]*s+GAP
+            y += rh+GAP
+        H = y-GAP+BOTTOM; self.oy = max(0, (vh-H)/2); self.shape_rev = [n]+sizes
+        self.horizontalScrollBar().setPageStep(vw); self.verticalScrollBar().setPageStep(vh); self.horizontalScrollBar().setRange(0, max(0, int(W-vw))); self.verticalScrollBar().setRange(0, max(0, int(H-vh))); self.place_editors(); self.viewport().update()
+    def off(self): return QPointF(-self.horizontalScrollBar().value(), self.oy-self.verticalScrollBar().value())
+    def rect(self, i): r = self.rects[i]; return r.translated(self.off()) if r else None
+    def shown(self): v = QRectF(self.viewport().rect()); return [i for i in range(len(self.rects)) if self.rects[i] and self.rect(i).intersects(v)]
+    def at(self, p, clamp=None):
+        """viewport point -> (page, x, y in base space)"""
+        s = self.z*UNIT
+        if clamp is not None and self.rects[clamp]: r = self.rect(clamp); return clamp, min(max(0, (p.x()-r.x())/s), r.width()/s), min(max(0, (p.y()-r.y())/s), r.height()/s)
+        for i in self.shown():
+            r = self.rect(i)
+            if r.contains(QPointF(p)): return i, (p.x()-r.x())/s, (p.y()-r.y())/s
+        return None
+    def to_view(self, n, b): r = self.rect(n); s = self.z*UNIT; return QRectF(r.x()+b[0]*s, r.y()+b[1]*s, b[2]*s, b[3]*s)
+    def resizeEvent(self, e):
+        a = self.anchor() if self.fit else None; self.layout_pages(); a and self.go(*a, emit=False)
+    def scrollContentsBy(self, dx, dy):
+        self.place_editors(); self.viewport().update()
+        if "scroll" in self.mode and self.rects:
+            c = self.viewport().height()*.4; best = min((i for i in range(len(self.rects)) if self.rects[i]), key=lambda i: 0 if self.rect(i).top() <= c <= self.rect(i).bottom() else min(abs(self.rect(i).top()-c), abs(self.rect(i).bottom()-c)), default=0)
+            if best != self.cur: self.cur = best; self.page_changed.emit(best)
+    def anchor(self):
+        r = self.rect(self.cur) if self.rects and self.cur < len(self.rects) else None; return (self.cur, -r.y()/max(1, r.height())) if r else (self.cur, 0)
+    def go(self, n, frac=None, emit=True):
+        n = max(0, min(len(self.pdf)-1, n)); ch = n != self.cur; self.cur = n
+        if "scroll" not in self.mode and ch or self.rects[n] is None: self.layout_pages()
+        self.verticalScrollBar().setValue(int(self.rects[n].y()-TOP if frac is None else self.rects[n].y()+frac*self.rects[n].height())); r = self.rect(n); vw = self.viewport().width(); (r.right() < vw*.25 or r.left() > vw*.75) and self.horizontalScrollBar().setValue(int(self.rects[n].center().x()-vw/2)); self.cur = n
+        if emit: self.page_changed.emit(n)
+        self.viewport().update()
+    def show_box(self, n, b):
+        self.go(n, emit=True); r = self.rects[n]; s = self.z*UNIT; self.verticalScrollBar().setValue(int(r.y()+(b[1]+b[3]/2)*s-self.viewport().height()/2)); self.horizontalScrollBar().setValue(int(r.x()+(b[0]+b[2]/2)*s-self.viewport().width()/2)); self.cur = n; self.page_changed.emit(n)
+    def set_zoom(self, z, at=None):
+        at = at or QPointF(self.viewport().rect().center()); h = self.at(at) or self.at(at, self.cur); self.fit = None; self.z = max(.05, min(32, z)); self.layout_pages(); r = self.rects[h[0]]; s = self.z*UNIT
+        self.horizontalScrollBar().setValue(int(r.x()+h[1]*s-at.x())); self.verticalScrollBar().setValue(int(r.y()+self.oy+h[2]*s-at.y())); self.zoom_changed.emit()
+    def set_fit(self, f): self.fit = f; c = self.cur; self.layout_pages(); self.go(c)
+    def set_mode(self, m): self.mode = m; c = self.cur; self.layout_pages(); self.go(c)
+
+    # ------------------------------------------------------------ drawing pages
+    def refresh(self):
+        """The document changed."""
+        self.dl.clear(); self.caches.clear(); self.hover = None; sizes = [len(self.pdf)]+[self.pdf.size(i) for i in range(len(self.pdf))]
+        if sizes != self.shape_rev: self.tiles.clear(); self.sel = []; self.fsel = None; self.textsel = []; a = self.anchor(); self.layout_pages(); self.go(min(a[0], len(self.pdf)-1), a[1])
+        self.viewport().update()
+    def list(self, n):
+        if n not in self.dl:
+            if len(self.dl) > 24: self.dl.pop(next(iter(self.dl)))
+            self.dl[n] = self.pdf.doc[n].get_displaylist()
+        return self.dl[n]
+    def cache(self, kind, n, make):
+        k = (kind, n)
+        if k not in self.caches: self.caches[k] = make(n)
+        return self.caches[k]
+    def words(self, n): return self.cache("w", n, self.pdf.words)
+    def marks(self, n): return self.cache("m", n, self.pdf.marks)
+    def fields(self, n): return self.cache("f", n, self.pdf.fields)
+    def units(self, n): return self.cache("u", n, self.pdf.text_units)
+    def _tile(self, key):
+        n, z, i, j = key; f = z*UNIT*self.dpr(); w, h = self.pdf.size(n); clip = fitz.IRect(i*TILE, j*TILE, min(math.ceil(w*f), (i+1)*TILE), min(math.ceil(h*f), (j+1)*TILE))
+        if clip.is_empty: return QPixmap(1, 1)
+        pm = self.list(n).get_pixmap(matrix=fitz.Matrix(f, f), clip=fitz.Rect(clip.x0/f, clip.y0/f, clip.x1/f, clip.y1/f), alpha=0); im = QImage(pm.samples, pm.width, pm.height, pm.stride, QImage.Format_RGB888).copy(); return QPixmap.fromImage(im)
+    def _work(self):
+        t = time.time()
+        while self.queue and time.time()-t < .025:
+            k = self.queue.pop(0)
+            if self.tiles.get(k, (None,))[0] == self.pdf.rev or k[1] != round(self.z, 5): continue
+            try: self.tiles[k] = (self.pdf.rev, self._tile(k), time.time())
+            except Exception: self.tiles[k] = (self.pdf.rev, QPixmap(1, 1), time.time())
+        if len(self.tiles) > 220:
+            for k in sorted(self.tiles, key=lambda k: self.tiles[k][2])[:60]: del self.tiles[k]
+        self.viewport().update()
+        if self.queue: self.timer.start(0)
+    def paintEvent(self, e):
+        q = QPainter(self.viewport()); q.fillRect(self.viewport().rect(), QColor(theme.C["desk"])); d = self.dpr(); z = round(self.z, 5); self.queue = []; v = QRectF(self.viewport().rect()); shown = self.shown()
+        for n in shown:
+            r = self.rect(n); [q.fillRect(r.adjusted(-i, -i+2, i, i+2), QColor(24, 34, 66, 6)) for i in (6, 5, 4, 3, 2, 1)]; q.fillRect(r, Qt.white); vis = r.intersected(v); step = TILE/d
+            old = [k for k in self.tiles if k[0] == n and k[1] != z] if any((n, z, i, j) not in self.tiles for i in range(int((vis.x()-r.x())/step), int((vis.right()-r.x())/step)+1) for j in range(int((vis.y()-r.y())/step), int((vis.bottom()-r.y())/step)+1)) else []
+            if old:
+                near = min({k[1] for k in old}, key=lambda a: abs(math.log(a/z)))
+                for k in old:
+                    if k[1] == near and not self.tiles[k][1].isNull(): f = z/near/d; pm = self.tiles[k][1]; q.drawPixmap(QRectF(r.x()+k[2]*TILE*f, r.y()+k[3]*TILE*f, pm.width()*f, pm.height()*f), pm, QRectF(pm.rect()))
+            for i in range(int((vis.x()-r.x())/step), int((vis.right()-r.x())/step)+1):
+                for j in range(int((vis.y()-r.y())/step), int((vis.bottom()-r.y())/step)+1):
+                    k = (n, z, i, j); t = self.tiles.get(k)
+                    if t: q.drawPixmap(QRectF(r.x()+i*step, r.y()+j*step, t[1].width()/d, t[1].height()/d), t[1], QRectF(t[1].rect()))
+                    if not t or t[0] != self.pdf.rev: self.queue.append(k)
+            q.save(); q.setRenderHint(QPainter.Antialiasing); q.setClipRect(vis.adjusted(-8, -8, 8, 8)); self.app.cfg.get("grid") and self.grid_paint(q, n, r, vis); self.overlay(q, n, r); q.restore()
+        if self.queue and not self.timer.isActive(): self.timer.start(0)
+    def overlay(self, q, n, r):
+        s = self.z*UNIT; m = QPen(SEL, 1.4); fs = self.fields(n)
+        q.setCompositionMode(QPainter.CompositionMode_Multiply)
+        for f in fs:
+            if not f["readonly"] and f["kind"] != "button": q.fillRect(self.to_view(n, f["box"]), TINT if not (f["kind"] == "sign" and not f["signed"]) else QColor(224, 230, 252))
+        for i, (pn, quad) in enumerate(self.hits):
+            if pn == n: q.setPen(Qt.NoPen); q.setBrush(QColor("#8fb4ff" if i == self.hit else "#fff0a8")); q.drawPolygon(self.polyv(r, s, quad))
+        q.setPen(Qt.NoPen); q.setBrush(QColor(150, 200, 255))
+        for pn, i in self.textsel:
+            if pn == n and i < len(self.words(n)): q.drawRect(self.to_view(n, self.words(n)[i][0]).adjusted(-1, -1, 2, 1))
+        q.setCompositionMode(QPainter.CompositionMode_SourceOver); q.setBrush(Qt.NoBrush)
+        for f in fs:
+            if f["kind"] == "combo" and not self.tool.startswith("f:"):
+                b = self.to_view(n, f["box"]); w = min(18*max(.6, min(1.4, self.z)), b.width()*.4); c = QPointF(b.right()-w/2, b.center().y()); a = w*.2; q.setPen(QPen(QColor("#17414c"), 1.5)); q.drawPolyline(QPolygonF([c+QPointF(-a, -a/2), c+QPointF(0, a/2), c+QPointF(a, -a/2)]))
+            if f["kind"] == "sign" and not f["signed"]:
+                b = self.to_view(n, f["box"]); q.setPen(QPen(SEL, 1, Qt.DashLine)); q.drawRect(b); ft = QFont(self.font()); ft.setPixelSize(max(6, int(min(13, b.height()*.5)))); q.setFont(ft); q.drawText(b, Qt.AlignCenter, "Sign here")
+        if self.tool in ("fields",) or self.tool.startswith("f:"):
+            q.setPen(QPen(SEL, 1)); ft = QFont(self.font()); ft.setPixelSize(10); q.setFont(ft)
+            for f in fs:
+                b = self.to_view(n, f["box"]); q.drawRect(b)
+                if b.width() > 40: q.drawText(b.adjusted(3, 0, -3, 0), Qt.AlignVCenter | Qt.AlignRight, f["name"])
+        if self.tool == "edit":
+            q.setPen(QPen(theme.clear(110), 1, Qt.DashLine)); [q.drawPolygon(self.polyv(r, s, c)) for u in self.units(n) for c in u["quads"]] if self.z > .3 else None
+            if self.hover and self.hover[0] == n: q.setPen(m); q.setBrush(theme.clear(24)); q.drawRect(self.to_view(n, self.hover[1]["box"]).adjusted(-3, -2, 3, 2)); q.setBrush(Qt.NoBrush)
+            if spell.S.on and self.z > .25:
+                for b, _, _ in self.misspelled(n): b = self.to_view(n, b); spell.squiggle(q, b.x(), b.right(), b.bottom()-1, max(.8, min(1.6, self.z)))
+        if self.tool == "object":
+            q.setPen(QPen(SEL, 1, Qt.DashLine)); [q.drawRect(self.to_view(n, p["box"])) for p in self.cache("p", n, self.pdf.pictures)]
+        def art(a, op=1): q.save(); q.setOpacity(op); q.translate(r.topLeft()); q.scale(s, s); G.paint(q, G.shapes(a), self.imgs); q.restore()
+        if self.fsel and self.fsel[0] == n:
+            f = next((f for f in fs if f["xref"] == self.fsel[1]), None)
+            if f: b = self.drag["box"] if self.drag and self.drag.get("what") == "field" else f["box"]; self.frame(q, self.to_view(n, b), True)
+        if self.sel and self.sel_page == n:
+            moving = self.drag and self.drag.get("what") in ("move", "size", "point")
+            for a in self.drag["new"] if moving else [x for x in self.marks(n) if x["xref"] in self.sel]:
+                if moving and a["type"] != "other": art(a, .75)
+                b = self.to_view(n, G.bounds(a)); P = a.get("pts")
+                if P and len(self.sel) == 1 and a["type"] != "count":
+                    for p in P: self.knob(q, r.topLeft()+QPointF(p[0]*s, p[1]*s))
+                else:
+                    self.frame(q, b if a.get("tip") is None else self.to_view(n, a["box"]), len(self.sel) == 1 and self.sizable(a))
+                    if a.get("tip") and len(self.sel) == 1: self.knob(q, r.topLeft()+QPointF(a["tip"][0]*s, a["tip"][1]*s))
+        dr = self.drag
+        if dr and dr.get("page") == n and dr.get("mark"): art(dr["mark"])
+        if dr and dr.get("page") == n and dr.get("band"): q.setPen(QPen(SEL, 1.3, Qt.DashLine)); q.setBrush(theme.clear(26)); q.drawRect(self.to_view(n, dr["band"])); q.setBrush(Qt.NoBrush)
+        if self.tool in CAD or self.tool in ("perimeter", "area"): self.cad_paint(q, n, r, s, art)
+        if self.pts and self.pts_page == n:
+            h = self.at(self.mouse, n); P = self.pts+([] if self.tool == "count" else [self.aim(n, h[1:], self.pts[-1])] if self.tool in ("perimeter", "area") else [self.snap(self.pts[-1], h[1:])]); a = self.new({"type": self.tool, "pts": P}, n)
+            if self.tool in ("polygon", "polycloud", "area") and len(P) < 3: a["type"] = "polyline"
+            art(a)
+    def polyv(self, r, s, quad): return QPolygonF([QPointF(r.x()+p[0]*s, r.y()+p[1]*s) for p in quad])
+    def knob(self, q, p): q.setPen(QPen(SEL, 1.5)); q.setBrush(Qt.white); q.drawEllipse(p, 4.5, 4.5); q.setBrush(Qt.NoBrush)
+    def frame(self, q, b, knobs):
+        q.setPen(QPen(SEL, 1.4)); q.setBrush(Qt.NoBrush); q.drawRect(b)
+        if knobs:
+            for p in self.knobs(b): self.knob(q, p)
+    @staticmethod
+    def knobs(b): c = b.center(); return [b.topLeft(), QPointF(c.x(), b.top()), b.topRight(), QPointF(b.right(), c.y()), b.bottomRight(), QPointF(c.x(), b.bottom()), b.bottomLeft(), QPointF(b.left(), c.y())]
+    @staticmethod
+    def sizable(a): return "box" in a and not (a["type"] == "other" and a.get("kind") == "Note")
+
+    def misspelled(self, n):
+        """Words printed on the page that are not in the word list: (box, word, index)"""
+        def go(n):
+            out = []
+            for i, w in enumerate(self.words(n)):
+                x, y, ww, h = w[0]
+                if h > ww*1.6 and len(w[1]) > 2: continue  # words that run up the page
+                for a, b, t in spell.S.bad(w[1]): k = ww/max(1, len(w[1])); out.append(([x+a*k, y, (b-a)*k, h], t, i))
+            return out
+        return self.cache("sp", n, go)
+    def fix_word(self, n, i, old, new):
+        """Swap one misspelled word that is printed on the page."""
+        W = self.words(n); x, y, w, h = W[i][0]; u = next((u for u in self.units(n) if any(point_in(q, (x+w/2, y+h/2)) for q in u["quads"]) or G_in(u["box"], x+w/2, y+h/2)), None)
+        if not u: self.note.emit("That word is part of a picture, so it can't be changed."); return
+        nth = sum(1 for j in range(i) if old in W[j][1] and G_in(u["box"], W[j][0][0]+W[j][0][2]/2, W[j][0][1]+W[j][0][3]/2)); at = -1
+        for _ in range(nth+1): at = u["text"].find(old, at+1) if u["text"].find(old, at+1) >= 0 else at
+        if at < 0: return
+        msg = self.pdf.replace_text(n, u, u["text"][:at]+new+u["text"][at+len(old):]); msg and self.note.emit(msg)
+
+    # ------------------------------------------------------------ making marks
+    def k(self, n): w, h = self.pdf.size(n); return min(2.6, max(1, min(w, h)/640))
+    def new(self, a, n):
+        o = self.app.style("cad" if a.get("cad") else a["type"]); k = self.k(n); a = dict(a); a.setdefault("color", o["color"]); a.setdefault("op", o["op"]); a.setdefault("k", k); a["author"] = self.app.author()
+        if a["type"] not in ("text", "stamp", "check", "cross", "dot", "ink", "note", "count") and "quads" not in a: a.setdefault("width", o["width"]*max(1, k*.8))
+        if o.get("fill") and a["type"] in ("rect", "ellipse", "cloud", "polygon", "polycloud", "duct"): a.setdefault("fill", o["fill"])
+        if a["type"] in ("text", "callout"): a.setdefault("size", o["size"]*k); a.setdefault("text", "")
+        if o.get("dash") and a["type"] != "length": a.setdefault("dash", o["dash"])
+        if G.scaled(a): a["scale"] = self.pdf.scales.get(n); a["size"] = o["size"]*.92*k
+        if a.get("cad") or a["type"] == "length": a["dim"] = o.get("dim", "above")
+        return a
+    def snap(self, a, b):
+        """Shift keeps lines level, plumb or at 45 degrees."""
+        if not QApplication.keyboardModifiers() & Qt.ShiftModifier: return (b[0], b[1])
+        t = round(math.atan2(b[1]-a[1], b[0]-a[0])/(math.pi/4))*(math.pi/4); d = G.dist(a, b); return (a[0]+d*math.cos(t), a[1]+d*math.sin(t))
+    # ------------------------------------------------------------ drawing to scale
+    def inch(self, n): sc = self.pdf.scales.get(n); return sc["k"] if sc else 1/72
+    def maps(self, n):
+        """What there is to lock onto: the page's own lines and everything drawn on it."""
+        key = self.pdf.linework(n)
+        if key not in self.geo:
+            if len(self.geo) > 6: self.geo.pop(next(iter(self.geo)))
+            try: self.geo[key] = self.app.busy(lambda: snap.Map(*snap.lines_of(self.pdf.one_page(n))))
+            except Exception as e: self.app.log(e); self.geo[key] = snap.Map([])
+        def mine(n):
+            S, C = [], []
+            for a in self.marks(n): s, c = snap.of_mark(a); S += s; C += c
+            return snap.Map(S, C)
+        return [self.geo[key], self.cache("snap", n, mine)]
+    def aim(self, n, p, last=None, kind="line", own=True):
+        """Where a click really lands: on a corner or line close by, on the grid, or level and in even sizes."""
+        self.spot = None; mods = QApplication.keyboardModifiers(); on = self.app.cfg.get("snap", True) and not mods & Qt.AltModifier; W, H = self.pdf.size(n); u = 1/self.inch(n)
+        if mods & Qt.ShiftModifier and last and kind != "rect": q = self.snap(last, p); return self.even(last, q, n) if on else q
+        if on:
+            hit = snap.catch(self.maps(n)[:2 if own else 1]+([snap.Map([(a, b) for a, b in zip(self.cp, self.cp[1:])])] if len(self.cp) > 1 else []), p, 9/(self.z*UNIT))
+            if hit and len(hit) > 2 and last and kind == "line":  # keep it level or plumb, and still end on the line
+                t = math.degrees(math.atan2(p[1]-last[1], p[0]-last[0])); near = math.radians(round(t/45)*45); L = G.dist(last, p)*1.3+20
+                if abs(t-math.degrees(near)) < 2.5: q = snap.cross(last, (last[0]+L*round(math.cos(near), 12), last[1]+L*round(math.sin(near), 12)), *hit[2]); hit = ("On line", q) if q and G.dist(p, q) < 18/(self.z*UNIT) else None
+            if hit: self.spot = hit[:2]; return hit[1]
+            if self.app.cfg.get("grid"): g = self.grid_step(n); return (min(W, round(p[0]/g)*g), min(H, round(p[1]/g)*g))
+        if not on or not last: return tuple(p)
+        if kind == "rect": g = max(1, G.grain(self.pdf.scales.get(n)))*u if self.inch(n) > .3 else u/4; return tuple(a+round((b-a)/g)*g for a, b in zip(last, p))
+        if kind == "line":
+            t = math.degrees(math.atan2(p[1]-last[1], p[0]-last[0])); near = round(t/45)*45
+            if abs(t-near) < 2.5: d = G.dist(last, p); c, s = round(math.cos(math.radians(near)), 12), round(math.sin(math.radians(near)), 12); p = (last[0]+d*c, last[1]+d*s)
+        return self.even(last, p, n)
+    def even(self, last, p, n):
+        """Round the length to a whole inch, or a quarter inch on detail scales."""
+        d = G.dist(last, p); g = (1 if self.inch(n) > .3 else .25)/self.inch(n)
+        if (self.pdf.scales.get(n) or {}).get("sys") == "m": g = (10 if self.inch(n) > .3 else 1)/25.4/self.inch(n)
+        return tuple(p) if d < g/2 else (last[0]+(p[0]-last[0])*round(d/g)*g/d, last[1]+(p[1]-last[1])*round(d/g)*g/d)
+    def grid_step(self, n):
+        sc = self.pdf.scales.get(n); L = [v/25.4 for v in (1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000)] if sc and sc["sys"] == "m" else (.25, .5, 1, 3, 6, 12, 24, 60, 120, 240, 600, 1200, 6000)
+        return next((v/self.inch(n) for v in L if v/self.inch(n)*self.z*UNIT >= 13), 72)
+    def grid_paint(self, q, n, r, vis):
+        g = self.grid_step(n)*self.z*UNIT; q.save(); q.setRenderHint(QPainter.Antialiasing, False)
+        for big in (0, 1):
+            c = QColor(SEL); c.setAlpha(70 if big else 26); q.setPen(QPen(c, 1)); i0, i1 = int((vis.left()-r.x())/g), int((vis.right()-r.x())/g)+1; j0, j1 = int((vis.top()-r.y())/g), int((vis.bottom()-r.y())/g)+1; B = 10 if (self.pdf.scales.get(n) or {}).get("sys") == "m" else 4
+            for i in range(i0, i1+1): (i % B == 0) == bool(big) and q.drawLine(QPointF(r.x()+i*g, vis.top()), QPointF(r.x()+i*g, vis.bottom()))
+            for j in range(j0, j1+1): (j % B == 0) == bool(big) and q.drawLine(QPointF(vis.left(), r.y()+j*g), QPointF(vis.right(), r.y()+j*g))
+        q.restore()
+    def cad_live(self):
+        """The points so far, with the one under the pointer. A typed size wins over the mouse."""
+        n = self.cp_page; P = self.cp; m = self.at(self.mouse, n)[1:]; last = P[-1]; T = self.tool; kind = "rect" if T == "cad:rect" else "free" if T == "cad:arc" and len(P) == 2 else "line"; p = self.aim(n, m, last, kind); v = G.parse_sizes(self.typed, self.pdf.scales.get(n)) if self.typed else []
+        if v and T == "cad:rect":
+            w, h = v[0], v[1] if len(v) > 1 else abs(p[1]-last[1]); p = (last[0]+math.copysign(w, m[0]-last[0]), last[1]+math.copysign(h, m[1]-last[1]))
+        elif v and kind == "line": d = G.dist(last, p); L = v[0]/2 if T == "cad:circle" else v[0]; p = (last[0]+(p[0]-last[0])/d*L, last[1]+(p[1]-last[1])/d*L) if d > 1e-6 else (last[0]+L, last[1])
+        if v: self.spot = None
+        return P+[p]
+    def cad_mark(self, P):
+        t = CAD[self.tool][0]; n = self.cp_page; a = {"type": t, "pts": P} if t == "length" else {"type": t, "pts": P, "cad": 1}
+        if t == "rect": a = {"type": t, "box": box2(P[0], P[1]), "cad": 1}
+        if t == "ellipse": d = G.dist(P[0], P[1]); a = {"type": t, "box": [P[0][0]-d, P[0][1]-d, 2*d, 2*d], "cad": 1}
+        if t == "duct": a["gap"] = self.app.duct_width()/self.inch(n)
+        if t in ("arc", "angle") and len(P) < 3: a["type"] = "line"
+        if t == "polyline" and len(P) > 3 and G.dist(P[0], P[-1]) < .01: a.update(type="polygon", pts=P[:-1])
+        return self.new(a, n)
+    def cad_paint(self, q, n, r, s, art):
+        at = lambda p: r.topLeft()+QPointF(p[0]*s, p[1]*s); on = self.at(self.mouse) if self.viewport().underMouse() or self.cp else None; text = ""
+        if self.cp and self.cp_page == n:
+            P = self.cad_live(); a = self.cad_mark(P)
+            if G.dist(P[-1], P[-2]) > 1e-6: art(a)
+            for p in self.cp: self.knob(q, at(p))
+            sc = self.pdf.scales.get(n); d = G.dist(P[-2], P[-1]); t = self.tool; text = G.measured(a) if t in ("cad:rect", "cad:circle", "cad:arc", "cad:angle") and G.measured(a) else G.fmt_len(d, sc)
+            if t not in ("cad:rect", "cad:circle", "cad:angle") and len(P) == 2 or t in ("cad:poly", "cad:duct"): text += f"   {-math.degrees(math.atan2(P[-1][1]-P[-2][1], P[-1][0]-P[-2][0])) % 360:.0f}°"
+            if self.typed: text = "Size  "+self.typed+"▏"
+        elif on and on[0] == n and not self.pts and not self.drag: self.aim(n, on[1:])
+        if self.spot and on and on[0] == n:
+            c = at(self.spot[1]); q.setPen(QPen(QColor("#e0232e"), 1.8)); q.setBrush(Qt.NoBrush); k = self.spot[0]; b = 5.5
+            if k == "Corner": q.drawRect(QRectF(c.x()-b, c.y()-b, 2*b, 2*b))
+            elif k == "Middle": q.drawPolygon(QPolygonF([c+QPointF(0, -b-1), c+QPointF(b+1, b), c+QPointF(-b-1, b)]))
+            elif k == "Crossing": q.drawLine(c+QPointF(-b, -b), c+QPointF(b, b)); q.drawLine(c+QPointF(-b, b), c+QPointF(b, -b))
+            else: q.drawEllipse(c, b, b)
+            text = text or k
+        if text:
+            f = QFont("Barlow"); f.setPixelSize(13); f.setWeight(QFont.Medium); q.setFont(f); w = q.fontMetrics().horizontalAdvance(text)+18; v = self.viewport().rect(); x = min(self.mouse.x()+18, v.right()-w-6); y = min(self.mouse.y()+20, v.bottom()-32); q.setClipping(False); q.setPen(Qt.NoPen); q.setBrush(SEL if self.typed else QColor(theme.C["tip"])); b = QRectF(x, y, w, 25); q.drawRoundedRect(b, 7, 7); q.setPen(QColor(theme.C["onaccent" if self.typed else "ontip"])); q.drawText(b, Qt.AlignCenter, text); q.setBrush(Qt.NoBrush)
+    def cad_point(self, n, x, y):
+        need = CAD[self.tool][1]
+        if not self.cp: self.cp_page = n; self.cp = [self.aim(n, (x, y))]; self.typed = ""
+        else:
+            P = self.cad_live(); self.typed = ""
+            if G.dist(P[-1], P[-2]) < .05: return
+            self.cp = P
+            if need and len(P) >= need or not need and len(P) > 3 and G.dist(P[0], P[-1]) < 1e-3: self.cad_finish()
+        self.viewport().update()
+    def cad_finish(self):
+        P, self.cp, self.typed, n = self.cp, [], "", self.cp_page
+        if len(P) < 2 or CAD[self.tool][1] and len(P) < CAD[self.tool][1]: self.viewport().update(); return
+        self.cp = P; a = self.cad_mark(P); self.cp = []
+        if self.calib and self.tool == "length": self.asked.emit("calibrate", (n, G.path_len(P))); return
+        if self.tool == "length": self.add(a, n)
+        else: self.pdf.add_mark(n, a)
+        self.viewport().update()
+    def cad_key(self, e):
+        """Typing a size while drawing. True when the key was used."""
+        k, t = e.key(), e.text()
+        if not self.cp: return False
+        if k in (Qt.Key_Return, Qt.Key_Enter):
+            if self.typed:
+                if not G.parse_sizes(self.typed, self.pdf.scales.get(self.cp_page)): self.note.emit("Type a size such as 12' 6\", 30\" or 10' x 8'."); return True
+                h = self.at(self.mouse, self.cp_page); self.cad_point(*h)
+            else: self.cad_finish()
+        elif k == Qt.Key_Escape: self.typed, self.cp = ("", self.cp) if self.typed else ("", [])
+        elif k == Qt.Key_Backspace: self.typed, self.cp = (self.typed[:-1], self.cp) if self.typed else ("", self.cp[:-1])
+        elif t and (t in "0123456789.'\"/" or self.typed and t.lower() in " -x*,mcftin"): self.typed += t
+        else: return False
+        self.viewport().update(); return True
+    def set_tool(self, t):
+        self.finish_edit(); self.close_field(); self.end_points(True); self.cp, self.typed, self.spot = [], "", None
+        if t != self.tool: self.prev_tool = self.tool
+        self.tool = t; self.hover = None
+        if t not in ("select", "hand"): self.sel = []; self.textsel = []
+        if t != "fields": self.fsel = None
+        self.picked.emit(); self.cursor(); self.viewport().update()
+        if t in CAD and not self.calib and self.cur not in self.pdf.scales and not self.asked_scale: self.asked_scale = True; self.asked.emit("firstscale", self.cur)
+    def cursor(self, p=None):
+        t = self.tool; c = Qt.ArrowCursor if t in ("select", "fields", "object") else Qt.OpenHandCursor if t == "hand" else Qt.IBeamCursor if t in TEXTY or t in ("edit", "addtext") else Qt.CrossCursor
+        if p is not None and t in ("select", "hand", "fields"):
+            i = self.knob_at(p)
+            if i is not None: c = [Qt.SizeFDiagCursor, Qt.SizeVerCursor, Qt.SizeBDiagCursor, Qt.SizeHorCursor][i % 4] if isinstance(i, int) else Qt.CrossCursor
+            else:
+                h = self.at(p)
+                if h:
+                    f = self.field_at(h) if t != "fields" else None
+                    if f and not f["readonly"]: c = Qt.IBeamCursor if f["kind"] in ("text",) else Qt.PointingHandCursor
+                    elif t == "select" and self.mark_at(h): c = Qt.SizeAllCursor
+                    elif self.link_at(h): c = Qt.PointingHandCursor
+                    elif t == "select" and self.word_at(h) is not None: c = Qt.IBeamCursor
+        self.viewport().setCursor(c)
+    def pick(self, xrefs, n): self.sel, self.sel_page = list(xrefs), n; self.picked.emit(); self.viewport().update()
+    def done_tool(self): self.tool_done.emit()
+    def add(self, a, n):
+        x = self.pdf.add_mark(n, a)
+        if not self.app.keep_tool(): self.done_tool(); self.pick([x], n)
+        return x
+
+    # ------------------------------------------------------------ what is under the pointer
+    def word_at(self, h):
+        for i, w in enumerate(self.words(h[0])):
+            x, y, ww, hh = w[0]
+            if x-1 <= h[1] <= x+ww+1 and y <= h[2] <= y+hh: return i
+    def field_at(self, h): return next((f for f in reversed(self.fields(h[0])) if f["box"][0] <= h[1] <= f["box"][0]+f["box"][2] and f["box"][1] <= h[2] <= f["box"][1]+f["box"][3]), None)
+    def link_at(self, h): return next((l for l in self.cache("l", h[0], self.pdf.links) if G_in(l["box"], h[1], h[2])), None)
+    def mark_at(self, h):
+        t = 5/(self.z*UNIT)
+        for a in reversed(self.marks(h[0])):
+            b = G.bounds(a)
+            if not G_in([b[0]-t, b[1]-t, b[2]+2*t, b[3]+2*t], h[1], h[2]): continue
+            ty = a["type"]; p = h[1:]
+            if ty in ("line", "arrow", "polyline", "length", "perimeter", "angle") and not near_path(p, a["pts"], t+a.get("width", 1)): continue
+            if ty == "arc" and not near_path(p, G.arc_pts(a["pts"]), t+a.get("width", 1)): continue
+            if ty == "duct" and not near_path(p, a["pts"], t+a["gap"]/2): continue
+            if ty == "pen" and not any(near_path(p, s, t+a.get("width", 1)) for s in a["strokes"]): continue
+            if ty in ("rect", "ellipse", "cloud") and not a.get("fill") and G_in([b[0]+t*2, b[1]+t*2, b[2]-4*t, b[3]-4*t], *p): continue
+            if ty in ("polygon", "polycloud") and not a.get("fill") and not near_path(p, a["pts"]+a["pts"][:1], t+6*a.get("k", 1)): continue
+            if ty == "count" and not any(G.dist(p, c) < 11*a.get("k", 1) for c in a["pts"]): continue
+            if ty == "callout" and not G_in(a["box"], *p) and not near_path(p, [(a["box"][0]+a["box"][2]/2, a["box"][1]+a["box"][3]/2), a["tip"]], t+3): continue
+            return a
+    def roomy(self, b, i):
+        """On small things only the corners stretch, so the middle can be grabbed."""
+        s = self.z*UNIT; return i % 2 == 0 and max(b[2], b[3])*s > 24 or i % 2 == 1 and (b[2] if i in (1, 5) else b[3])*s > 60
+    def knob_at(self, p):
+        p = QPointF(p); near = lambda c: (c-p).manhattanLength() < 9
+        if self.fsel:
+            f = next((f for f in self.fields(self.fsel[0]) if f["xref"] == self.fsel[1]), None)
+            if f and self.rect(self.fsel[0]):
+                for i, c in enumerate(self.knobs(self.to_view(self.fsel[0], f["box"]))):
+                    if near(c) and self.roomy(f['box'], i): return i
+        if len(self.sel) != 1 or not self.rects[self.sel_page]: return None
+        a = next((x for x in self.marks(self.sel_page) if x["xref"] == self.sel[0]), None)
+        if not a: return None
+        r = self.rect(self.sel_page); s = self.z*UNIT
+        if a.get("tip") and near(r.topLeft()+QPointF(a["tip"][0]*s, a["tip"][1]*s)): return ("tip", 0)
+        if a.get("pts") and a["type"] != "count":
+            for i, c in enumerate(a["pts"]):
+                if near(r.topLeft()+QPointF(c[0]*s, c[1]*s)): return ("pts", i)
+            return None
+        if self.sizable(a):
+            for i, c in enumerate(self.knobs(self.to_view(self.sel_page, a["box"]))):
+                if near(c) and self.roomy(a["box"], i): return i
+
+    # ------------------------------------------------------------ mouse
+    def mousePressEvent(self, e):
+        self.finish_edit(); self.close_field(); self.setFocus(); p = e.position(); self.mouse = p; h = self.at(p); t = self.tool; shift = bool(e.modifiers() & Qt.ShiftModifier)
+        if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and t == "hand" and not (h and (self.field_at(h) or self.link_at(h)))): self.drag = {"what": "pan", "from": p, "h": self.horizontalScrollBar().value(), "v": self.verticalScrollBar().value()}; self.viewport().setCursor(Qt.ClosedHandCursor); return
+        if e.button() == Qt.RightButton:
+            if self.pts: self.end_points(); return
+            if self.cp: self.cad_finish() if not CAD[t][1] else setattr(self, "cp", []); self.viewport().update(); return
+            if h:
+                a = self.mark_at(h)
+                if a and a["xref"] not in self.sel: self.pick([a["xref"]], h[0])
+                if t == "fields": f = self.field_at(h); self.fsel = (h[0], f["xref"]) if f else None
+                self.viewport().update(); self.asked.emit("menu", (h, e.globalPosition().toPoint()))
+            return
+        if e.button() != Qt.LeftButton: return
+        if not h: self.pick([], 0); self.textsel = []; self.fsel = None; self.viewport().update(); return
+        n, x, y = h
+        if t in ("select", "hand", "fields"):
+            i = self.knob_at(p)
+            if i is not None:
+                if self.fsel: f = next(f for f in self.fields(self.fsel[0]) if f["xref"] == self.fsel[1]); self.drag = {"what": "field", "page": self.fsel[0], "knob": i, "o": f["box"], "box": f["box"], "from": (x, y)}; return
+                a = next(m for m in self.marks(self.sel_page) if m["xref"] == self.sel[0]); self.drag = {"what": "size" if isinstance(i, int) else "point", "knob": i, "page": self.sel_page, "old": [a], "new": [copy.deepcopy(a)], "from": (x, y)}; return
+        if t == "fields":
+            f = self.field_at(h); self.fsel = (n, f["xref"]) if f else None; self.picked.emit()
+            if f: self.drag = {"what": "field", "page": n, "knob": None, "o": f["box"], "box": f["box"], "from": (x, y)}
+            self.viewport().update(); return
+        if t in ("select", "hand"):
+            f = self.field_at(h)
+            if f and not f["readonly"]: self.use_field(n, f, p); return
+            a = self.mark_at(h) if t == "select" else None
+            if a:
+                self.textsel = []
+                if shift and self.sel_page == n: self.pick([v for v in self.sel if v != a["xref"]] if a["xref"] in self.sel else self.sel+[a["xref"]], n)
+                elif a["xref"] not in self.sel or self.sel_page != n: self.pick([a["xref"]], n)
+                ms = [m for m in self.marks(n) if m["xref"] in self.sel]
+                if ms: self.drag = {"what": "move", "page": n, "old": ms, "new": copy.deepcopy(ms), "from": (x, y)}
+                return
+            l = self.link_at(h)
+            if l: self.asked.emit("link", l); return
+            self.pick([], n); self.textsel = []; w = self.word_at(h)
+            self.drag = {"what": "text", "page": n, "start": self.near_word(h)} if w is not None else {"what": "band", "page": n, "from": (x, y), "band": [x, y, 0, 0]}; return
+        if t in TEXTY: self.drag = {"what": "text", "page": n, "start": self.near_word(h), "from": (x, y)}; self.textsel = []; return
+        if t == "edit":
+            u = self.unit_at(h)
+            if u: self.edit_unit(n, u)
+            return
+        if t == "object":
+            pic = next((q for q in reversed(self.pdf.pictures(n)) if G_in(q["box"], x, y)), None)
+            if pic: self.asked.emit("picture", (n, pic, e.globalPosition().toPoint()))
+            return
+        if t == "note": self.asked.emit("note", (n, x, y)); return
+        if t in ("stamp", "ink", "picture", "date"): self.asked.emit("place", (n, x, y)); return
+        if t in CAD:
+            if self.cp and n != self.cp_page: return
+            self.cdown = p; self.cad_point(n, x, y); return
+        if t in CLICKS:
+            if self.pts and self.pts_page != n: return
+            if not self.pts: self.pts_page = n
+            pt = (x, y) if t == "count" else self.aim(n, (x, y), self.pts[-1] if self.pts else None) if t in ("perimeter", "area") else (x, y) if not self.pts else self.snap(self.pts[-1], (x, y))
+            if t in ("polygon", "polycloud", "area") and len(self.pts) > 2 and G.dist(pt, self.pts[0]) < 9/(self.z*UNIT): self.end_points(); return
+            self.pts.append(pt); self.viewport().update(); return
+        if t in DRAG:
+            self.drag = {"what": "draw", "page": n, "from": (x, y), "to": (x, y)}
+            if t == "pen": self.drag["mark"] = self.new({"type": "pen", "strokes": [[(x, y)]]}, n)
+            if t == "eraser": self.drag["gone"] = set(); self.erase(n, (x, y))
+            if t == "redact" and self.word_at(h) is not None: self.drag.update(what="text", start=self.near_word(h)); self.textsel = []
+    def unit_at(self, h): return next((u for u in self.units(h[0]) if any(point_in(c, h[1:]) for c in u["quads"]) or G_in(u["box"], h[1], h[2])), None)
+    def near_word(self, h):
+        W = self.words(h[0]); return min(range(len(W)), key=lambda i: (max(0, W[i][0][1]-h[2], h[2]-W[i][0][1]-W[i][0][3])*4+max(0, W[i][0][0]-h[1], h[1]-W[i][0][0]-W[i][0][2])), default=None)
+    def mouseMoveEvent(self, e):
+        p = e.position(); self.mouse = p; d = self.drag
+        if not d:
+            if self.cp: self.edge(p); self.viewport().update()
+            elif self.pts or self.tool in CAD or self.tool in ("perimeter", "area"): self.viewport().update()
+            elif self.tool == "edit":
+                h = self.at(p); u = self.unit_at(h) if h else None; new = (h[0], u) if u else None
+                if (new and new[1]) is not (self.hover and self.hover[1]): self.hover = new; self.viewport().update()
+            else:
+                self.cursor(p); h = self.at(p) if self.tool == "select" else None; a = self.mark_at(h) if h else None; tip = "\n".join(x for x in ((a or {}).get("text") if (a or {}).get("type") == "other" else "", (a or {}).get("note")) if x)
+                if tip: QToolTip.showText(e.globalPosition().toPoint(), tip, self)
+            return
+        w = d["what"]
+        if w == "pan": v = p-d["from"]; self.horizontalScrollBar().setValue(int(d["h"]-v.x())); self.verticalScrollBar().setValue(int(d["v"]-v.y())); return
+        n, x, y = self.at(p, d["page"]); self.edge(p)
+        if w in ("size", "point") and (d["old"][0].get("cad") or d["old"][0]["type"] == "length"): x, y = self.aim(n, (x, y), own=False)
+        if w == "text":
+            a, b = d["start"], self.near_word((n, x, y))
+            if a is not None and b is not None: self.textsel = [(n, i) for i in range(min(a, b), max(a, b)+1)]
+        elif w in ("move", "field") and d.get("knob") is None:
+            dx, dy = x-d["from"][0], y-d["from"][1]
+            if w == "field": d["box"] = [d["o"][0]+dx, d["o"][1]+dy, d["o"][2], d["o"][3]]
+            else:
+                d["new"] = copy.deepcopy(d["old"])
+                for a in d["new"]: G.transform(a, (1, 0, 0, 1, dx, dy))
+            d["moved"] = math.hypot(dx, dy)*self.z > 2
+        elif w in ("size", "field"):
+            i = d["knob"]; b = d["o"] if w == "field" else d["old"][0]["box"]; x0, y0, x1, y1 = b[0], b[1], b[0]+b[2], b[1]+b[3]
+            if i in (0, 6, 7): x0 = min(x, x1-4)
+            if i in (2, 3, 4): x1 = max(x, x0+4)
+            if i in (0, 1, 2): y0 = min(y, y1-4)
+            if i in (4, 5, 6): y1 = max(y, y0+4)
+            nb = [x0, y0, x1-x0, y1-y0]
+            if w == "size":
+                a = copy.deepcopy(d["old"][0])
+                if a["type"] in ("stamp", "ink", "picture", "check", "cross", "dot") and i % 2 == 0 and not e.modifiers() & Qt.ShiftModifier: f = max(nb[2]/b[2], nb[3]/b[3]); nb = [x1-b[2]*f if i in (0, 6) else x0, y1-b[3]*f if i in (0, 2) else y0, b[2]*f, b[3]*f]
+                a["box"] = nb; d["new"] = [a]
+            else: d["box"] = nb
+            d["moved"] = True
+        elif w == "point":
+            a = copy.deepcopy(d["old"][0]); kind, i = d["knob"]
+            if kind == "tip": a["tip"] = (x, y)
+            else: o = a["pts"][i-1 if i else min(1, len(a["pts"])-1)]; a["pts"][i] = self.snap(o, (x, y))
+            d["new"] = [a]; d["moved"] = True
+        elif w == "band": d["band"] = box2(d["from"], (x, y))
+        elif w == "draw":
+            t = self.tool; d["to"] = (x, y); f = d["from"]
+            if t == "pen":
+                s = d["mark"]["strokes"][0]
+                if G.dist(s[-1], (x, y))*self.z > 1.2: s.append((x, y))
+            elif t == "eraser": self.erase(n, (x, y))
+            elif t in ("line", "arrow"): d["mark"] = self.new({"type": t, "pts": [f, self.snap(f, (x, y))]}, n)
+            elif t == "callout": d["mark"] = self.new({"type": "arrow", "pts": [(x, y), f]}, n)
+            elif t in ("rect", "ellipse", "cloud"):
+                b = box2(f, (x, y))
+                if e.modifiers() & Qt.ShiftModifier: m = max(b[2], b[3]); b = [f[0] if x >= f[0] else f[0]-m, f[1] if y >= f[1] else f[1]-m, m, m]
+                d["mark"] = self.new({"type": t, "box": b}, n)
+            else: d["band"] = box2(f, (x, y))
+        self.viewport().update()
+    def edge(self, p):
+        r = self.viewport().rect(); v, h = self.verticalScrollBar(), self.horizontalScrollBar()
+        if p.y() < 12: v.setValue(v.value()-14)
+        if p.y() > r.height()-12: v.setValue(v.value()+14)
+        if p.x() < 12: h.setValue(h.value()-14)
+        if p.x() > r.width()-12: h.setValue(h.value()+14)
+    def mouseReleaseEvent(self, e):
+        d, self.drag = self.drag, None; c, self.cdown = self.cdown, None
+        if c is not None and self.tool in CAD and self.cp and (e.position()-c).manhattanLength() > 8: self.mouse = e.position(); self.cad_point(*self.at(self.mouse, self.cp_page)); return
+        if not d: return
+        w = d["what"]; t = self.tool
+        if w == "pan": self.cursor(); return
+        n = d["page"]
+        if w == "field":
+            if d.get("moved"): self.pdf.move_field(n, self.fsel[1], d["box"])
+        elif w in ("move", "size", "point"):
+            if d.get("moved"):
+                for a in d["new"]:
+                    if a["type"] in ("text", "callout") and w == "size": G.grow(a, least=G.frame(a)[2])
+                self.sel = self.pdf.set_marks(n, d["new"], d["old"]); self.picked.emit()
+        elif w == "band":
+            b = d["band"]
+            if b[2]*self.z > 4 or b[3]*self.z > 4: self.pick([a["xref"] for a in self.marks(n) if inside(G.bounds(a), b)], n)
+        elif w == "text":
+            if t in TEXTY or t == "redact":
+                q = self.sel_quads(); self.textsel = []
+                if q: self.add_quads(t, q)
+                elif t in TEXTY: self.note.emit("There is no selectable text there. On a scanned page, run OCR first (Convert tab).")
+        elif w == "draw": self.finish_draw(d, n, t)
+        self.viewport().update()
+    def add_quads(self, t, quads):
+        items = [(n, self.new({"type": t, "quads": q}, n)) for n, q in quads.items()]; self.pdf.add_marks(items)
+        if not self.app.keep_tool() and t != "redact": self.done_tool()
+    def sel_quads(self):
+        out = {}
+        for n in {p for p, _ in self.textsel}:
+            W = self.words(n); rows = {}
+            for p, i in self.textsel:
+                if p == n: rows.setdefault(W[i][2:], []).append(W[i][0])
+            for bs in rows.values():
+                b = G.bbox([c for q in bs for c in G.corners(q)]); tall = b[3] > b[2]*1.6 and len(bs) and bs[0][3] > bs[0][2]*1.3; c = G.corners(b); out.setdefault(n, []).append([c[1], c[2], c[3], c[0]] if tall else c)
+        return out
+    def sel_text(self):
+        out, last = "", None
+        for n, i in self.textsel:
+            w = self.words(n)[i]; out += ("" if last is None else " " if last == w[2:] else "\n")+w[1]; last = w[2:]
+        return out
+    def finish_draw(self, d, n, t):
+        f, g = d["from"], d["to"]; b = box2(f, g); small = max(b[2], b[3])*self.z < 4; k = self.k(n)
+        if t == "pen": self.pdf.add_mark(n, d["mark"]); return
+        if t == "eraser":
+            if d["gone"]: self.pdf.remove_marks(n, d["gone"])
+            return
+        if t == "zoombox":
+            if small: self.set_zoom(self.z*(.7 if QApplication.keyboardModifiers() & Qt.AltModifier else 1.4), self.mouse); return
+            v = self.viewport(); self.fit = None; self.z = min(32, v.width()/b[2]/UNIT, v.height()/b[3]/UNIT)*.96; self.layout_pages(); self.show_box(n, b); self.zoom_changed.emit(); self.done_tool(); return
+        if t in ("line", "arrow", "rect", "ellipse", "cloud"):
+            if small or not d.get("mark"): return
+            self.add(d["mark"], n); return
+        if t in ("check", "cross", "dot"):
+            s = 14*k
+            if small: b = [f[0]-s/2, f[1]-s/2, s, s]
+            self.pdf.add_mark(n, self.new({"type": t, "box": b, "color": self.app.style("ink")["color"]}, n)); return
+        if t in ("text", "callout"):
+            if t == "callout":
+                w = 170*k; h = 24*k; 
+                if small: g = (f[0]+60*k, f[1]-70*k)
+                pw, ph = self.pdf.size(n); x = min(max(2, g[0] if g[0] >= f[0] else g[0]-w), pw-w-2); a = self.new({"type": t, "box": [x, min(max(2, g[1]-h/2), ph-h-2), w, h], "tip": f}, n)
+            else: a = self.new({"type": t, "box": [f[0], f[1]-9*k, 200*k, 20*k] if small else b}, n)
+            self.edit_mark(n, a, True); return
+        if t == "addtext": self.type_new(n, (b[0], b[1]) if not small else f); return
+        if t == "redact":
+            if not small: self.pdf.add_mark(n, self.new({"type": "redact", "quads": [G.corners(b)], "color": "#000000"}, n))
+            return
+        if t.startswith("f:"):
+            kind = t[2:]
+            if small: s = {"check": (13, 13), "radio": (13, 13), "list": (150, 60), "button": (90, 22), "sign": (190, 38)}.get(kind, (150, 20)); b = [f[0], f[1]-(s[1]/2 if s[1] < 30 else 0), *s]
+            self.asked.emit("field", (n, kind, b)); return
+        if not small: self.asked.emit(t, (n, b))
+    def erase(self, n, p):
+        for a in self.marks(n):
+            if a["type"] == "pen" and any(near_path(p, s, 6/self.z+a.get("width", 1)) for s in a["strokes"]) or a["type"] == "other" and a.get("kind") == "Pencil" and G_in(a["box"], *p): self.drag["gone"].add(a["xref"])
+    def end_points(self, drop=False):
+        P, self.pts = self.pts, []; t = self.tool; need = {"count": 1, "polyline": 2, "perimeter": 2}.get(t, 3)
+        while len(P) > 1 and G.dist(P[-1], P[-2])*self.z < 2: P.pop()
+        if P and not drop and len(P) >= need:
+            n = self.pts_page
+            if t in ("perimeter", "area") and n not in self.pdf.scales: self.asked.emit("scale", n)
+            self.add(self.new({"type": t, "pts": P}, n), n)
+        self.viewport().update()
+    def mouseDoubleClickEvent(self, e):
+        if self.pts: self.end_points(); return
+        if self.cp: self.cad_finish() if not CAD[self.tool][1] else self.mousePressEvent(e); return
+        h = self.at(e.position())
+        if not h or e.button() != Qt.LeftButton: return
+        if self.tool == "fields":
+            f = self.field_at(h)
+            if f: self.drag = None; self.asked.emit("fieldprops", (h[0], f))
+            return
+        if self.tool == "select":
+            a = self.mark_at(h); self.drag = None
+            if a and a["type"] in ("text", "callout"): self.edit_mark(h[0], copy.deepcopy(a), False)
+            elif a: self.asked.emit("size" if a.get("cad") and a["type"] != "angle" or a["type"] == "length" else "comment", (h[0], a))
+            else:
+                w = self.word_at(h)
+                if w is not None: self.textsel = [(h[0], w)]; self.viewport().update()
+        else: self.mousePressEvent(e)
+    def wheelEvent(self, e):
+        if e.modifiers() & Qt.ControlModifier: self.set_zoom(self.z*(1.0015**e.angleDelta().y()), e.position()); return
+        if "scroll" not in self.mode:
+            v = self.verticalScrollBar(); d = e.angleDelta().y()
+            if d < 0 and v.value() == v.maximum() or d > 0 and v.value() == v.minimum():
+                n = self.cur+(1 if d < 0 else -1)*(2 if "two" in self.mode else 1)
+                if 0 <= n < len(self.pdf): self.go(n, 0 if d < 0 else None); d > 0 and v.setValue(v.maximum())
+                return
+        super().wheelEvent(e)
+    def keyPressEvent(self, e):
+        k = e.key(); v = self.verticalScrollBar(); step = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}.get(k)
+        if self.tool in CAD and self.cad_key(e): return
+        if k == Qt.Key_Escape:
+            if self.pts: self.pts = []
+            elif self.drag: self.drag = None
+            elif self.tool != "select": self.calib = False; self.done_tool()
+            else: self.pick([], 0); self.textsel = []
+            self.viewport().update()
+        elif k in (Qt.Key_Return, Qt.Key_Enter) and self.pts: self.end_points()
+        elif k in (Qt.Key_Delete, Qt.Key_Backspace):
+            if self.pts: self.pts.pop(); self.viewport().update()
+            else: self.delete_picked()
+        elif step and self.sel:
+            f = (10 if e.modifiers() & Qt.ShiftModifier else 1); ms = [m for m in self.marks(self.sel_page) if m["xref"] in self.sel]; new = copy.deepcopy(ms); [G.transform(a, (1, 0, 0, 1, step[0]*f, step[1]*f)) for a in new]; self.sel = self.pdf.set_marks(self.sel_page, new, ms)
+        elif k == Qt.Key_PageDown or step == (1, 0) and self.horizontalScrollBar().maximum() == 0: self.go(self.cur+(2 if "two" in self.mode else 1))
+        elif k == Qt.Key_PageUp or step == (-1, 0) and self.horizontalScrollBar().maximum() == 0: self.go(self.cur-(2 if "two" in self.mode else 1))
+        elif k == Qt.Key_Home: self.go(0)
+        elif k == Qt.Key_End: self.go(len(self.pdf)-1)
+        elif k == Qt.Key_Space: v.setValue(v.value()+int(v.pageStep()*.9))
+        elif k == Qt.Key_Tab and self.fields(self.cur): self.next_field(None, 1)
+        else: super().keyPressEvent(e)
+    def leaveEvent(self, e): self.spot = None; self.viewport().update()
+    def focusNextPrevChild(self, fwd): return False
+    def delete_picked(self):
+        if self.fsel: n, x = self.fsel; self.fsel = None; self.pdf.delete_field(n, x)
+        elif self.sel: s, self.sel = self.sel, []; self.pdf.remove_marks(self.sel_page, s); self.picked.emit()
+
+    # ------------------------------------------------------------ typing on the page
+    def place_editors(self):
+        if self.editor and hasattr(self.editor, "place"): self.editor.place()
+        if self.fedit: self.fedit.place()
+    def finish_edit(self):
+        if self.editor: ed, self.editor = self.editor, None; ed.finish()
+    def open_editor(self, text, place, css, done, one=False):
+        def end(t): self.editor = None; done(t); self.setFocus()
+        ed = Editor(self, end); ed.one = one; ed.setPlainText(text); ed.css = css; ed.setStyleSheet(css); ed.place = place.__get__(ed); ed.place(); ed.textChanged.connect(lambda: ed.place()); ed.show(); ed.setFocus(); ed.selectAll() if text and one else ed.moveCursor(ed.textCursor().MoveOperation.End); self.editor = ed; spell.watch(ed); return ed
+    def edit_mark(self, n, a, new):
+        def place(ed):
+            s = self.z*UNIT; b = self.to_view(n, a["box"]); f = QFont("Arial"); f.setPixelSize(max(6, round(a["size"]*s))); dress(ed, f); p = G.PAD*a.get("k", 1)*s; ed.document().setDocumentMargin(p); lines = max(1, len(G.wrap(ed.toPlainText() or "x", max(20, a["box"][2]-2*G.PAD*a.get("k", 1)), a["size"]))); ed.setGeometry(int(b.x()), int(b.y()), int(b.width())+2, int(max(b.height(), lines*a["size"]*G.LH*s+2*p+4)))
+        def done(t):
+            if t is not None and t.strip():
+                a["text"] = t.rstrip(); G.grow(a)
+                if new: self.add(a, n)
+                else: self.sel = self.pdf.set_marks(n, [a], [a]); self.picked.emit()
+            elif new and not self.app.keep_tool(): self.done_tool()
+            self.viewport().update()
+        if a.get("rot"): self.asked.emit("rottext", (n, a, new, done)); return
+        self.open_editor(a["text"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#fffef4;color:{a['color']};border:1px solid {theme.C['accent']};font-family:Arial}}", done)
+    def edit_unit(self, n, u):
+        """Edit the words that are already in the page."""
+        def place(ed):
+            s = self.z*UNIT; b = self.to_view(n, u["box"]); f = QFont("Times New Roman" if u["flags"] & 4 else "Arial"); f.setPixelSize(max(7, round(u["size"]*s))); f.setBold(bool(u["flags"] & 16)); f.setItalic(bool(u["flags"] & 2)); dress(ed, f); m = ed.fontMetrics(); text = ed.toPlainText()
+            if len(u["lines"]) == 1: ed.setLineWrapMode(QPlainTextEdit.NoWrap); w = max(b.width(), m.horizontalAdvance(text))+16; h = m.lineSpacing()+4
+            else: w = b.width()+14; h = max(b.height(), m.lineSpacing()*(1+text.count("\n")+sum(m.horizontalAdvance(l)//max(1, int(b.width())) for l in text.split("\n"))))+8
+            if u["angle"]: w = max(w, m.horizontalAdvance(text)+16)
+            ed.setGeometry(int(b.x())-3, int(b.y())-1, int(w), int(h))
+        def done(t):
+            self.hover = None
+            if t is not None and t != u["text"]:
+                msg = self.pdf.replace_text(n, u, t); msg and self.note.emit(msg)
+        self.open_editor(u["text"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#ffffff;color:{u['color'] if QColor(u['color']).lightness() < 215 else '#111111'};border:1px solid {theme.C['accent']}}}", done, len(u["lines"]) == 1)
+    def type_new(self, n, at):
+        o = self.app.style("text"); size = o["size"]*self.k(n)
+        def place(ed): s = self.z*UNIT; b = self.to_view(n, [at[0], at[1], 200, size*1.3]); f = QFont("Arial"); f.setPixelSize(max(6, round(size*s))); dress(ed, f); ed.setLineWrapMode(QPlainTextEdit.NoWrap); m = ed.fontMetrics(); T = ed.toPlainText().split("\n"); ed.setGeometry(int(b.x()), int(b.y()), max(160, max(m.horizontalAdvance(l) for l in T)+20), m.lineSpacing()*len(T)+6)
+        def done(t):
+            if t and t.strip(): self.pdf.add_text(n, at, t.rstrip(), size, o["color"])
+            if not self.app.keep_tool(): self.done_tool()
+        self.open_editor("", place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#ffffff;color:{o['color']};border:1px solid {theme.C['accent']}}}", done)
+
+    # ------------------------------------------------------------ form fields: click and type, click and choose
+    def close_field(self):
+        if self.fedit: f, self.fedit = self.fedit, None; f.commit(); f.hide(); f.deleteLater()
+    def use_field(self, n, f, p=None):
+        self.close_field(); self.sel = []; k = f["kind"]
+        if k in ("check", "radio"):
+            on = f["state"] not in ("Off", "", "null"); self.pdf.set_field(n, f["xref"], not on if k == "check" else True); return
+        if k == "sign": self.asked.emit("signfield", (n, f)); return
+        if k == "button" or k == "other": self.asked.emit("button", (n, f)); return
+        if k == "text" and "AFDate" in (f.get("fmt") or "") and not f["value"]: self.asked.emit("datefield", (n, f)); return
+        val = f["value"] or ""
+        if k == "combo": w = QComboBox(self.viewport()); w.addItems(([""] if "" not in f["choices"] else [])+f["choices"]); w.setEditable(f["edit"]); w.setCurrentText(val) if f["edit"] or val in f["choices"] else None; get = w.currentText
+        elif k == "list": w = QListWidget(self.viewport()); w.addItems(f["choices"]); m = w.findItems(val, Qt.MatchExactly); m and w.setCurrentItem(m[0]); get = lambda: w.currentItem().text() if w.currentItem() else val; w.itemClicked.connect(lambda _: QTimer.singleShot(0, self.close_field))
+        elif f["multi"]: w = QPlainTextEdit(self.viewport()); w.setPlainText(val); w.document().setDocumentMargin(1); get = w.toPlainText
+        else: w = QLineEdit(self.viewport()); w.setText(val); f["max"] and w.setMaxLength(f["max"]); f["password"] and w.setEchoMode(QLineEdit.Password); w.selectAll(); get = w.text; w.returnPressed.connect(lambda: self.next_field(f, 1))
+        if k == "text" and not f["password"] or k == "combo" and f["edit"]: spell.watch(w)
+        w.setObjectName("live"); w.field = (n, f); w.dead = False
+        def place():
+            b = self.to_view(n, f["box"]); s = self.z*UNIT; ft = QFont("Arial"); ft.setPixelSize(max(7, round((f["size"] or min(12, f["box"][3]*.62))*s))); dress(w, ft); w.setGeometry(b.adjusted(-1, -1, 1, 1).toRect())
+        def commit():
+            if w.dead: return
+            w.dead = True; v = get()
+            if v != val: self.pdf.set_field(n, f["xref"], v)
+        w.place, w.commit = place, commit; w.installEventFilter(self); place(); w.show(); w.setFocus(); self.fedit = w
+        if k == "combo": w.activated.connect(lambda _: QTimer.singleShot(0, self.close_field)); QTimer.singleShot(0, w.showPopup)
+    def next_field(self, f, step):
+        n = self.cur if f is None else self.fedit.field[0] if self.fedit else self.cur; self.close_field(); L = [(p, x) for p in range(len(self.pdf)) for x in self.fields(p) if x["kind"] in ("text", "combo", "list") and not x["readonly"]]
+        if not L: return
+        i = next((i for i, (p, x) in enumerate(L) if f and p == n and x["name"] == f["name"] and x["box"] == f["box"]), None); i = next((i for i, (p, _) in enumerate(L) if p >= n), 0) if i is None else (i+step) % len(L); p, x = L[i]; r = self.rect(p)
+        if not r or not QRectF(self.viewport().rect()).contains(self.to_view(p, x["box"]).center()): self.show_box(p, x["box"])
+        x["kind"] in ("text", "combo", "list") and self.use_field(p, x)
+    def eventFilter(self, o, e):
+        if o is self.fedit:
+            if e.type() == QEvent.KeyPress:
+                if e.key() in (Qt.Key_Tab, Qt.Key_Backtab): self.next_field(o.field[1], 1 if e.key() == Qt.Key_Tab else -1); return True
+                if e.key() == Qt.Key_Escape: o.dead = True; self.close_field(); self.setFocus(); return True
+            if e.type() == QEvent.FocusOut and e.reason() not in (Qt.PopupFocusReason, Qt.ActiveWindowFocusReason): QTimer.singleShot(0, lambda w=o: self.close_field() if self.fedit is w and not (isinstance(w, QComboBox) and w.view().isVisible()) and not w.isAncestorOf(QApplication.focusWidget() or self) else None)
+        return super().eventFilter(o, e)
+    def dragEnterEvent(self, e): e.acceptProposedAction() if e.mimeData().hasUrls() else None
+    def dragMoveEvent(self, e): e.acceptProposedAction()
+    def dropEvent(self, e): self.asked.emit("drop", [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+
+
+def dress(w, f):
+    """Give a box the font of the page. The window's style sheet would win over a plain setFont."""
+    css = f"font-family:'{f.family()}';font-size:{f.pixelSize()}px;font-weight:{700 if f.bold() else 400};font-style:{'italic' if f.italic() else 'normal'};"; base = getattr(w, "css", None); css = base[:-1]+";"+css+"}" if base else "#live{"+css+"}"
+    if css != w.styleSheet(): w.setStyleSheet(css)
+    w.setFont(f)
+
+
+def G_in(b, x, y): return b[0] <= x <= b[0]+b[2] and b[1] <= y <= b[1]+b[3]
+def inside(a, b): return a[0] >= b[0] and a[1] >= b[1] and a[0]+a[2] <= b[0]+b[2] and a[1]+a[3] <= b[1]+b[3]
+def box2(p, q): return [min(p[0], q[0]), min(p[1], q[1]), abs(p[0]-q[0]), abs(p[1]-q[1])]
+def point_in(quad, p):
+    s = [(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]) for a, b in zip(quad, quad[1:]+quad[:1])]; return all(v >= 0 for v in s) or all(v <= 0 for v in s)
+def near_path(p, pts, t):
+    for a, b in zip(pts, pts[1:] or pts):
+        d = G.dist(a, b); u = 0 if not d else max(0, min(1, ((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/d/d))
+        if G.dist(p, (a[0]+(b[0]-a[0])*u, a[1]+(b[1]-a[1])*u)) <= t: return True
+    return False
