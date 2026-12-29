@@ -1,5 +1,13 @@
 # What's new
 
+## 1.4.0
+
+- Edit object: click anything on the page, such as words, a logo, a picture or a drawn shape, and drag it. You can also resize, duplicate, delete or change its order. It moves markups and form fields too.
+- Words typed with Add text can be dragged as soon as you finish typing. With Edit text, a click changes words and a drag moves them.
+- More than 75 fonts are built in, with bold and italic, for page text, text boxes, callouts and notes boxes.
+- The notes box and the scale box can be resized. The bar and the ruler in the scale box always keep their true length.
+- Drag a tab out of its row to open it in a second window. Drag tabs between windows, or right-click a tab to move it.
+
 ## 1.3.0
 
 - Clouds can have a callout: draw the cloud, type the text, and drag the text box anywhere. Its arrow stays on the cloud.

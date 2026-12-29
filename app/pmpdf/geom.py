@@ -47,7 +47,15 @@ def clean(s):
     return s.encode("cp1252", "replace").decode("cp1252")
 
 
+def face(a, bold=False):
+    """The font a mark is written in, as one word: sans, sansB, or a font's name and style such as Lato|BI."""
+    from . import fonts
+    b, i = bool(a.get("bold") or bold), bool(a.get("ital")); s = fonts.slot(a["font"], b, i) if a.get("font") else None
+    return f"{a['font']}|{s}" if s else "sans"+"B"*b+"I"*i
+
+
 def text_w(s, size, font="sans"):
+    if "|" in font: from . import fonts; n, k = font.split("|"); return fonts.load(fonts.everything()[n][k]).text_length(clean(s), size)
     return fitz.get_text_length(clean(s), FONTS[font], size)
 
 
@@ -243,13 +251,13 @@ def numbered(n, x, y, w, color, lw):
 
 def notes_plan(a):
     """Where each line of a notes box goes, in its own space: [(row, x, y, width, height, lines)]. Row None is the title."""
-    _, fw, _ = frame(a); s = a["size"]; p = PAD*1.6*a.get("k", 1); T = wrap(a["title"], fw-2*p, s*1.25, "sansB"); y = p; out = [(None, p, y, fw-2*p, len(T)*s*1.25*LH, T)]; y += out[0][4]+s*.5; x = p+s*2.9
+    _, fw, _ = frame(a); s = a["size"]; p = PAD*1.6*a.get("k", 1); F = face(a); T = wrap(a["title"], fw-2*p, s*1.25, face(a, True)); y = p; out = [(None, p, y, fw-2*p, len(T)*s*1.25*LH, T)]; y += out[0][4]+s*.5; x = p+s*2.9
     for i, r in enumerate(a["rows"]):
-        L = wrap(r["t"], fw-x-p, s) if r["t"].strip() else [""]; h = max(s*2, len(L)*s*LH); out.append((i, x, y+(s*2-s*LH)/2 if len(L) == 1 else y, fw-x-p, max(s*LH, len(L)*s*LH), L)); y += h+s*.5
+        L = wrap(r["t"], fw-x-p, s, F) if r["t"].strip() else [""]; h = max(s*2, len(L)*s*LH); out.append((i, x, y+(s*2-s*LH)/2 if len(L) == 1 else y, fw-x-p, max(s*LH, len(L)*s*LH), L)); y += h+s*.5
     return out, y+p-s*.5
 
 
-def fit_notes(a): set_size(a, frame(a)[1], notes_plan(a)[1]); return a
+def fit_notes(a): set_size(a, frame(a)[1], max(notes_plan(a)[1], a.get("tall", 0))); return a
 
 
 def scale_words(sc):
@@ -257,18 +265,35 @@ def scale_words(sc):
     v = 72*sc["k"]; return f"SCALE: 1:{v:,.4g} (measured)" if sc["sys"] == "m" else f"SCALE: 1\" = {v/12:,.2f}' (measured)" if v >= 12 else f"SCALE: 1\" = {v:.2f}\" (measured)"
 
 
-def scale_plan(sc, paper, k):
-    """The parts of a scale box: a bar in real sizes, and under it a ruler in true paper inches, both starting at the same place."""
+def scale_plan(sc, paper, k, zoom=1, width=0):
+    """The parts of a scale box: a bar in real sizes, and under it a ruler in true paper inches, both starting at the same place.
+    zoom makes the words larger or smaller. The bar and the ruler never change, or they would no longer be true."""
     m = sc["sys"] == "m"; big = min(paper) > 640; unit = 72/2.54 if m else 72; n = (7 if big else 5) if m else 3 if big else 2; L = n*unit
     S = [v*10**e/25.4 for e in range(0, 8) for v in (1, 2, 5)] if m else [.125, .25, .5, 1, 2, 3, 6]+[12*v*10**e for e in range(0, 7) for v in (1, 2, 5)]
     step = max([v for v in S if 4*v/sc["k"] <= L*1.02] or S[:1]); mm = lambda v: v*25.4
     name = lambda v: "0" if not v else (f"{mm(v)/1000:g} m" if mm(v) >= 999.9 else f"{mm(v):.0f} mm") if m else f"{v/12:g}'" if step >= 12 else fmt_size(v, {"k": 1, "sys": "ft"})
-    s = 5.8*k; p = 7*k; w = max(L, 4*step/sc["k"])+2*p+s*2.6; end = f"{n} cm" if m else f'{n}"'
+    s = 5.8*k*zoom; p = 7*k*max(.7, min(2, zoom)); t = scale_words(sc); least = max(L, 4*step/sc["k"])+2*p+s*2.6; w = max(least, width); end = f"{n} cm" if m else f'{n}"'
     say = wrap(f"Measure it: the ruler is {end} long when this sheet is printed at full size, {paper[0]/72:.4g} x {paper[1]/72:.4g} in.", w-2*p, s); return {"s": s, "p": p, "w": w, "h": p*2+s*7.2+len(say)*s*LH, "step": step, "bar": step/sc["k"], "labels": [name(step*i) for i in range(5)], "unit": unit, "n": n, "cm": m, "say": say}
 
 
+def resize_box(a, i, nb):
+    """Drag knob i of a notes box or a scale box so that it covers nb. Corners make the words larger too; sides only give more room. The opposite edge holds still."""
+    x, y, w, h = a["box"]; f = max(nb[2]/w, nb[3]/h) if i % 2 == 0 else 1
+    if a["type"] == "notes":
+        f = max(f, 4/a["size"]); a["size"] *= f; W = max(60*a.get("k", 1), w*f if i % 2 == 0 else nb[2]); a["tall"] = (a.get("tall", 0)*f) if i % 2 == 0 else nb[3] if i in (1, 5) else a.get("tall", 0); set_size(a, W, h); fit_notes(a)
+    else:
+        plan = lambda z: scale_plan(a["scale"], a["paper"], a.get("k", 1), z, nb[2]); lo, hi = .6, 6
+        if i % 2 == 0:  # a corner: the largest words that fit in the frame being dragged
+            for _ in range(24): m = (lo+hi)/2; q = plan(m); lo, hi = (m, hi) if q["w"] <= nb[2]+.01 and q["h"] <= nb[3]+.01 else (lo, m)
+            a["zoom"] = lo
+        q = plan(a.get("zoom", 1)); a["box"] = [x, y, q["w"], max(q["h"], nb[3])]
+    if i in (0, 6, 7): a["box"][0] = x+w-a["box"][2]
+    if i in (0, 1, 2): a["box"][1] = y+h-a["box"][3]
+    return a
+
+
 def scale_shapes(a):
-    q = scale_plan(a["scale"], a["paper"], a.get("k", 1)); m, fw, fh = frame(a); s, p, c = q["s"], q["p"], a.get("color", "#111111"); lw = max(.5, s*.07); x0 = p+s*.5; it = [{"d": poly(corners((0, 0, fw, fh)), True), "stroke": c, "w": lw*1.6, "fill": "#ffffff", "fop": 1}]
+    m, fw, fh = frame(a); q = scale_plan(a["scale"], a["paper"], a.get("k", 1), a.get("zoom", 1), fw-.01); s, p, c = q["s"], q["p"], a.get("color", "#111111"); lw = max(.5, s*.07); x0 = p+s*.5; it = [{"d": poly(corners((0, 0, fw, fh)), True), "stroke": c, "w": lw*1.6, "fill": "#ffffff", "fop": 1}]
     put = lambda t, x, y, font="sans", size=s: it.append({"text": t, "x": x, "y": y, "size": size, "font": font, "color": c}); mid = lambda t, x, y: put(t, max(p*.4, x-text_w(t, s)/2), y); y = p+s*1.5
     t = scale_words(a["scale"]); z = min(s*1.5, s*1.5*(fw-2*p)/max(1, text_w(t, s*1.5, "sansB"))); put(t, p, y, "sansB", z); y += s*1.75
     for i, l in enumerate(q["labels"]): mid(l, x0+q["bar"]*i, y)
@@ -341,7 +366,7 @@ def set_size(a, w, h):
 
 def text_height(a):
     s, p = a["size"], PAD*a.get("k", 1)
-    return len(wrap(a["text"], frame(a)[1]-2*p, s))*s*LH+2*p
+    return len(wrap(a["text"], frame(a)[1]-2*p, s, face(a)))*s*LH+2*p
 
 
 def grow(a, least=0):
@@ -450,7 +475,7 @@ def drawn(a):
         box = poly(corners((0, 0, fw, fh)), True); call = t == "callout"
         if call or a.get("border") or a.get("fill"):
             items.append({"d": box, **({"stroke": c, "w": w, "op": op} if call or a.get("border") else {}), "fill": a.get("fill") or ("#ffffff" if call else None), "fop": op})
-        items += [{"text": l, "x": p, "y": p+s*.95+i*s*LH, "size": s, "font": "sans", "color": c, "op": op} for i, l in enumerate(wrap(a["text"], fw-2*p, s)) if l]
+        items += [{"text": l, "x": p, "y": p+s*.95+i*s*LH, "size": s, "font": face(a), "color": c, "op": op} for i, l in enumerate(wrap(a["text"], fw-2*p, s, face(a))) if l]
         return out+[{"g": m, "items": items}]
     if t == "ref": m, W, H = frame(a); return [{"g": m, "items": numbered(a["text"], 0, 0, W, c, max(.8, W*.055))}]
     if t == "scalebox": return scale_shapes(a)
@@ -461,7 +486,7 @@ def drawn(a):
             if i is not None:
                 it += numbered(a["rows"][i]["n"], PAD*1.6*k, (y-(s*2-s*LH)/2 if len(L) == 1 else y), s*2.3, c, max(.6, s*.09))
                 if not a["rows"][i]["t"].strip(): it.append({"d": poly([(x, y+h_), (x+w_, y+h_)]), "stroke": c, "w": max(.4, s*.05), "op": .45})
-            it += [{"text": l, "x": x, "y": y+z*.95+j*z*LH, "size": z, "font": "sansB" if i is None else "sans", "color": c} for j, l in enumerate(L) if l]
+            it += [{"text": l, "x": x, "y": y+z*.95+j*z*LH, "size": z, "font": face(a, i is None), "color": c} for j, l in enumerate(L) if l]
         return [{"g": m, "items": it}]
     if t == "note":
         r = 11*k; body = [("M", 0, r*.25), ("C", 0, 0, 0, 0, r*.25, 0), ("L", r*1.75, 0), ("C", r*2, 0, r*2, 0, r*2, r*.25), ("L", r*2, r*1.2), ("C", r*2, r*1.45, r*2, r*1.45, r*1.75, r*1.45), ("L", r*.95, r*1.45), ("L", r*.45, r*1.95), ("L", r*.45, r*1.45), ("L", r*.25, r*1.45), ("C", 0, r*1.45, 0, r*1.45, 0, r*1.2), ("Z",)]
@@ -566,7 +591,7 @@ def stream(ps):
             if "g" in p: out.append(nums(p["g"])+" cm"); run(p["items"])
             elif "text" in p:
                 res["fonts"].add(p["font"]); gs(p.get("op", 1)); raw = clean(p["text"]).encode("cp1252", "replace").hex()
-                out.append(f"{nums(rgb(p['color']))} rg BT /{p['font']} {num(p['size'])} Tf 1 0 0 -1 {num(p['x'])} {num(p['y'])} Tm <{raw}> Tj ET")
+                out.append(f"{nums(rgb(p['color']))} rg BT /{font_id(p['font'])} {num(p['size'])} Tf 1 0 0 -1 {num(p['x'])} {num(p['y'])} Tm <{raw}> Tj ET")
             elif "img" in p: res["imgs"].add(p["img"]); gs(p.get("op", 1)); out.append(f"{num(p['w'])} 0 0 {num(-p['h'])} 0 {num(p['h'])} cm /{p['img']} Do")
             else:
                 f, s = p.get("fill"), p.get("stroke"); gs(p.get("fop", 1), p.get("op", 1), p.get("mul", False)); out.append(f"{0 if p.get('dash') and p['dash'][0] > .1 else 1} J 1 j"+(f" [{nums(p['dash'])}] 0 d" if p.get("dash") else ""))
@@ -578,15 +603,21 @@ def stream(ps):
     return "\n".join(out), res
 
 
+def font_id(font): return font if "|" not in font else "F"+"".join(c if c.isalnum() else "_" for c in font)
+
+
 # ---------------------------------------------------------------- drawing on screen
+def screen_font(font, px=100):
+    from . import fonts
+    n, k = font.split("|") if "|" in font else (None, font[4:]); return fonts.qfont(n, px, "B" in k, "I" in k)
 def paint(qp, ps, imgs=None):
-    from PySide6.QtGui import QPainterPath, QPen, QColor, QTransform, QFont, QPainter
+    from PySide6.QtGui import QPainterPath, QPen, QColor, QTransform, QPainter
     from PySide6.QtCore import Qt, QRectF, QPointF
     for p in ps:
         qp.save()
         if "g" in p: qp.setTransform(QTransform(*p["g"]), True); paint(qp, p["items"], imgs)
         elif "text" in p:
-            f = QFont("Arial"); f.setPixelSize(100); f.setBold("B" in p["font"]); f.setHintingPreference(QFont.PreferNoHinting)
+            f = screen_font(p["font"])
             qp.setOpacity(p.get("op", 1)); qp.setFont(f); qp.setPen(QColor(p["color"])); qp.translate(p["x"], p["y"]); s = p["size"]/100; qp.scale(s, s); qp.drawText(QPointF(0, 0), p["text"])
         elif "img" in p:
             if imgs and p["img"] in imgs: qp.setOpacity(p.get("op", 1)); qp.drawImage(QRectF(0, 0, p["w"], p["h"]), imgs[p["img"]])

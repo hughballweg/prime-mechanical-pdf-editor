@@ -16,9 +16,9 @@ def main():
     w = Window(); srv = QLocalServer(); srv.setSocketOptions(QLocalServer.UserAccessOption); QLocalServer.removeServer(name); srv.listen(name)
     def take():
         c = srv.nextPendingConnection()
-        def read(): [w.open_path(f) for f in bytes(c.readAll()).decode().split("\n") if f]; w.setWindowState(w.windowState() & ~w.windowState().WindowMinimized); w.raise_(); w.activateWindow()
+        def read(): w = Window.front(); [w.open_path(f) for f in bytes(c.readAll()).decode().split("\n") if f]; w.setWindowState(w.windowState() & ~w.windowState().WindowMinimized); w.raise_(); w.activateWindow()
         c.readyRead.connect(read)
-    srv.newConnection.connect(take); (w.win.fill() if w.win else w.showMaximized()) if "--test" not in sys.argv else w.show(); sys.excepthook = lambda t, e, tb: (w.log(e), w.say("Something went wrong. Your file is still open. Save it under a new name to be safe."))
+    srv.newConnection.connect(take); (w.win.fill() if w.win else w.showMaximized()) if "--test" not in sys.argv else w.show(); sys.excepthook = lambda t, e, tb: (Window.front().log(e), Window.front().say("Something went wrong. Your file is still open. Save it under a new name to be safe."))
     QTimer.singleShot(0, lambda: ([w.open_path(f) for f in files], w.recover())); return app.exec()
 
 

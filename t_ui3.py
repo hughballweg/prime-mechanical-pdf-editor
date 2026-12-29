@@ -12,7 +12,7 @@ none=lambda *a,**k:None; W.form=none
 # themes
 w.run('sample'); wait(300)
 for k in theme.THEMES: w.cfg['theme']=k; w.recolor(); wait(20)
-ok('themes',theme.C['accent']==theme.THEMES['evening'][1]['accent']); w.cfg['theme']='sage'; w.recolor(); w.save_cfg(); w2=W.Window(HOME); ok('theme kept',theme.C['accent']==theme.THEMES['sage'][1]['accent']); w2.deleteLater(); w.cfg['theme']='blue'; w.recolor()
+ok('themes',theme.C['accent']==theme.THEMES['evening'][1]['accent']); w.cfg['theme']='sage'; w.recolor(); w.save_cfg(); w2=W.Window(HOME); ok('theme kept',theme.C['accent']==theme.THEMES['sage'][1]['accent']); w2.close(); w.cfg['theme']='blue'; w.recolor()
 # drawing to scale
 v=w.view; ft=9.0; last=lambda: v.marks(0)[-1]
 def move(x,y): QTest.mouseMove(v.viewport(),at(0,x,y)); wait(10)

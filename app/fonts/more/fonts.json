@@ -1,0 +1,666 @@
+{
+"Alex Brush": {
+"cat": "HANDWRITING",
+"files": {
+"R": "AlexBrush-R.ttf"
+},
+"real": "Alex Brush"
+},
+"Alfa Slab One": {
+"cat": "DISPLAY",
+"files": {
+"R": "AlfaSlabOne-R.ttf"
+},
+"real": "Alfa Slab One"
+},
+"Allerta Stencil": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "AllertaStencil-R.ttf"
+},
+"real": "Allerta Stencil"
+},
+"Allura": {
+"cat": "HANDWRITING",
+"files": {
+"R": "Allura-R.ttf"
+},
+"real": "Allura"
+},
+"Anton": {
+"cat": "DISPLAY",
+"files": {
+"R": "Anton-R.ttf"
+},
+"real": "Anton"
+},
+"Architects Daughter": {
+"cat": "HANDWRITING",
+"files": {
+"R": "ArchitectsDaughter-R.ttf"
+},
+"real": "Architects Daughter"
+},
+"Archivo Narrow": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "ArchivoNarrow-I.ttf",
+"BI": "ArchivoNarrow-BI.ttf",
+"R": "ArchivoNarrow-R.ttf",
+"B": "ArchivoNarrow-B.ttf"
+},
+"real": "Archivo Narrow"
+},
+"Arimo": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "Arimo-I.ttf",
+"BI": "Arimo-BI.ttf",
+"R": "Arimo-R.ttf",
+"B": "Arimo-B.ttf"
+},
+"real": "Arimo"
+},
+"Arvo": {
+"cat": "SERIF",
+"files": {
+"B": "Arvo-B.ttf",
+"R": "Arvo-R.ttf",
+"BI": "Arvo-BI.ttf",
+"I": "Arvo-I.ttf"
+},
+"real": "Arvo"
+},
+"Barlow": {
+"cat": "SANS_SERIF",
+"files": {
+"B": "Barlow-B.ttf",
+"I": "Barlow-I.ttf",
+"BI": "Barlow-BI.ttf",
+"R": "Barlow-R.ttf"
+},
+"real": "Barlow"
+},
+"Barlow Condensed": {
+"cat": "SANS_SERIF",
+"files": {
+"BI": "BarlowCondensed-BI.ttf",
+"R": "BarlowCondensed-R.ttf",
+"I": "BarlowCondensed-I.ttf",
+"B": "BarlowCondensed-B.ttf"
+},
+"real": "Barlow Condensed"
+},
+"Bebas Neue": {
+"cat": "DISPLAY",
+"files": {
+"R": "BebasNeue-R.ttf"
+},
+"real": "Bebas Neue"
+},
+"Black Ops One": {
+"cat": "DISPLAY",
+"files": {
+"R": "BlackOpsOne-R.ttf"
+},
+"real": "Black Ops One"
+},
+"Cabin": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "Cabin-I.ttf",
+"BI": "Cabin-BI.ttf",
+"R": "Cabin-R.ttf",
+"B": "Cabin-B.ttf"
+},
+"real": "Cabin"
+},
+"Caladea": {
+"cat": "SERIF",
+"files": {
+"B": "Caladea-B.ttf",
+"R": "Caladea-R.ttf",
+"BI": "Caladea-BI.ttf",
+"I": "Caladea-I.ttf"
+},
+"real": "Caladea"
+},
+"Carlito": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "Carlito-I.ttf",
+"BI": "Carlito-BI.ttf",
+"B": "Carlito-B.ttf",
+"R": "Carlito-R.ttf"
+},
+"real": "Carlito"
+},
+"Caveat": {
+"cat": "HANDWRITING",
+"files": {
+"R": "Caveat-R.ttf",
+"B": "Caveat-B.ttf"
+},
+"real": "Caveat"
+},
+"Cinzel": {
+"cat": "SERIF",
+"files": {
+"R": "Cinzel-R.ttf",
+"B": "Cinzel-B.ttf"
+},
+"real": "Cinzel"
+},
+"Cormorant Garamond": {
+"cat": "SERIF",
+"files": {
+"I": "CormorantGaramond-I.ttf",
+"BI": "CormorantGaramond-BI.ttf",
+"R": "CormorantGaramond-R.ttf",
+"B": "CormorantGaramond-B.ttf"
+},
+"real": "Cormorant Garamond"
+},
+"Courier Prime": {
+"cat": "MONOSPACE",
+"files": {
+"BI": "CourierPrime-BI.ttf",
+"R": "CourierPrime-R.ttf",
+"I": "CourierPrime-I.ttf",
+"B": "CourierPrime-B.ttf"
+},
+"real": "Courier Prime"
+},
+"Cousine": {
+"cat": "MONOSPACE",
+"files": {
+"B": "Cousine-B.ttf",
+"I": "Cousine-I.ttf",
+"R": "Cousine-R.ttf",
+"BI": "Cousine-BI.ttf"
+},
+"real": "Cousine"
+},
+"Covered By Your Grace": {
+"cat": "HANDWRITING",
+"files": {
+"R": "CoveredByYourGrace-R.ttf"
+},
+"real": "Covered By Your Grace"
+},
+"Crimson Text": {
+"cat": "SERIF",
+"files": {
+"I": "CrimsonText-I.ttf",
+"R": "CrimsonText-R.ttf",
+"BI": "CrimsonText-BI.ttf",
+"B": "CrimsonText-B.ttf"
+},
+"real": "Crimson Text"
+},
+"DM Sans": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "DMSans-R.ttf",
+"B": "DMSans-B.ttf",
+"I": "DMSans-I.ttf",
+"BI": "DMSans-BI.ttf"
+},
+"real": "DM Sans"
+},
+"EB Garamond": {
+"cat": "SERIF",
+"files": {
+"I": "EBGaramond-I.ttf",
+"BI": "EBGaramond-BI.ttf",
+"R": "EBGaramond-R.ttf",
+"B": "EBGaramond-B.ttf"
+},
+"real": "EB Garamond"
+},
+"Exo 2": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "Exo2-R.ttf",
+"B": "Exo2-B.ttf",
+"I": "Exo2-I.ttf",
+"BI": "Exo2-BI.ttf"
+},
+"real": "Exo 2"
+},
+"Fira Sans": {
+"cat": "SANS_SERIF",
+"files": {
+"B": "FiraSans-B.ttf",
+"R": "FiraSans-R.ttf",
+"BI": "FiraSans-BI.ttf",
+"I": "FiraSans-I.ttf"
+},
+"real": "Fira Sans"
+},
+"Gelasio": {
+"cat": "SERIF",
+"files": {
+"I": "Gelasio-I.ttf",
+"BI": "Gelasio-BI.ttf",
+"R": "Gelasio-R.ttf",
+"B": "Gelasio-B.ttf"
+},
+"real": "Gelasio"
+},
+"Great Vibes": {
+"cat": "HANDWRITING",
+"files": {
+"R": "GreatVibes-R.ttf"
+},
+"real": "Great Vibes"
+},
+"IBM Plex Mono": {
+"cat": "MONOSPACE",
+"files": {
+"BI": "IBMPlexMono-BI.ttf",
+"I": "IBMPlexMono-I.ttf",
+"R": "IBMPlexMono-R.ttf",
+"B": "IBMPlexMono-B.ttf"
+},
+"real": "IBM Plex Mono"
+},
+"Indie Flower": {
+"cat": "HANDWRITING",
+"files": {
+"R": "IndieFlower-R.ttf"
+},
+"real": "Indie Flower"
+},
+"Inter": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "Inter-R.ttf",
+"B": "Inter-B.ttf",
+"I": "Inter-I.ttf",
+"BI": "Inter-BI.ttf"
+},
+"real": "Inter"
+},
+"JetBrains Mono": {
+"cat": "MONOSPACE",
+"files": {
+"I": "JetBrainsMono-I.ttf",
+"BI": "JetBrainsMono-BI.ttf",
+"R": "JetBrainsMono-R.ttf",
+"B": "JetBrainsMono-B.ttf"
+},
+"real": "JetBrains Mono"
+},
+"Kalam": {
+"cat": "HANDWRITING",
+"files": {
+"B": "Kalam-B.ttf",
+"R": "Kalam-R.ttf"
+},
+"real": "Kalam"
+},
+"Karla": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "Karla-I.ttf",
+"BI": "Karla-BI.ttf",
+"R": "Karla-R.ttf",
+"B": "Karla-B.ttf"
+},
+"real": "Karla"
+},
+"Lato": {
+"cat": "SANS_SERIF",
+"files": {
+"B": "Lato-B.ttf",
+"R": "Lato-R.ttf",
+"I": "Lato-I.ttf",
+"BI": "Lato-BI.ttf"
+},
+"real": "Lato"
+},
+"League Spartan": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "LeagueSpartan-R.ttf",
+"B": "LeagueSpartan-B.ttf"
+},
+"real": "League Spartan"
+},
+"Libre Franklin": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "LibreFranklin-R.ttf",
+"B": "LibreFranklin-B.ttf",
+"I": "LibreFranklin-I.ttf",
+"BI": "LibreFranklin-BI.ttf"
+},
+"real": "Libre Franklin"
+},
+"Lobster": {
+"cat": "DISPLAY",
+"files": {
+"R": "Lobster-R.ttf"
+},
+"real": "Lobster"
+},
+"Manrope": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "Manrope-R.ttf",
+"B": "Manrope-B.ttf"
+},
+"real": "Manrope"
+},
+"Montserrat": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "Montserrat-I.ttf",
+"BI": "Montserrat-BI.ttf",
+"R": "Montserrat-R.ttf",
+"B": "Montserrat-B.ttf"
+},
+"real": "Montserrat"
+},
+"Mulish": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "Mulish-R.ttf",
+"B": "Mulish-B.ttf",
+"I": "Mulish-I.ttf",
+"BI": "Mulish-BI.ttf"
+},
+"real": "Mulish"
+},
+"Noto Sans": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "NotoSans-I.ttf",
+"BI": "NotoSans-BI.ttf",
+"R": "NotoSans-R.ttf",
+"B": "NotoSans-B.ttf"
+},
+"real": "Noto Sans"
+},
+"Nunito": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "Nunito-R.ttf",
+"B": "Nunito-B.ttf",
+"I": "Nunito-I.ttf",
+"BI": "Nunito-BI.ttf"
+},
+"real": "Nunito"
+},
+"Open Sans": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "OpenSans-I.ttf",
+"BI": "OpenSans-BI.ttf",
+"R": "OpenSans-R.ttf",
+"B": "OpenSans-B.ttf"
+},
+"real": "Open Sans"
+},
+"Oswald": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "Oswald-R.ttf",
+"B": "Oswald-B.ttf"
+},
+"real": "Oswald"
+},
+"Overpass": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "Overpass-I.ttf",
+"BI": "Overpass-BI.ttf",
+"R": "Overpass-R.ttf",
+"B": "Overpass-B.ttf"
+},
+"real": "Overpass"
+},
+"PT Sans": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "PTSans-I.ttf",
+"BI": "PTSans-BI.ttf",
+"B": "PTSans-B.ttf",
+"R": "PTSans-R.ttf"
+},
+"real": "PT Sans"
+},
+"PT Serif": {
+"cat": "SERIF",
+"files": {
+"BI": "PTSerif-BI.ttf",
+"R": "PTSerif-R.ttf",
+"B": "PTSerif-B.ttf",
+"I": "PTSerif-I.ttf"
+},
+"real": "PT Serif"
+},
+"Pacifico": {
+"cat": "HANDWRITING",
+"files": {
+"R": "Pacifico-R.ttf"
+},
+"real": "Pacifico"
+},
+"Patrick Hand": {
+"cat": "HANDWRITING",
+"files": {
+"R": "PatrickHand-R.ttf"
+},
+"real": "Patrick Hand"
+},
+"Permanent Marker": {
+"cat": "HANDWRITING",
+"files": {
+"R": "PermanentMarker-R.ttf"
+},
+"real": "Permanent Marker"
+},
+"Poppins": {
+"cat": "SANS_SERIF",
+"files": {
+"B": "Poppins-B.ttf",
+"I": "Poppins-I.ttf",
+"R": "Poppins-R.ttf",
+"BI": "Poppins-BI.ttf"
+},
+"real": "Poppins"
+},
+"Public Sans": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "PublicSans-I.ttf",
+"BI": "PublicSans-BI.ttf",
+"R": "PublicSans-R.ttf",
+"B": "PublicSans-B.ttf"
+},
+"real": "Public Sans"
+},
+"Rajdhani": {
+"cat": "SANS_SERIF",
+"files": {
+"B": "Rajdhani-B.ttf",
+"R": "Rajdhani-R.ttf"
+},
+"real": "Rajdhani"
+},
+"Roboto": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "Roboto-R.ttf",
+"B": "Roboto-B.ttf",
+"I": "Roboto-I.ttf",
+"BI": "Roboto-BI.ttf"
+},
+"real": "Roboto"
+},
+"Roboto Condensed": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "RobotoCondensed-R.ttf",
+"B": "RobotoCondensed-B.ttf",
+"I": "RobotoCondensed-I.ttf",
+"BI": "RobotoCondensed-BI.ttf"
+},
+"real": "Roboto Condensed"
+},
+"Roboto Mono": {
+"cat": "MONOSPACE",
+"files": {
+"R": "RobotoMono-R.ttf",
+"B": "RobotoMono-B.ttf",
+"I": "RobotoMono-I.ttf",
+"BI": "RobotoMono-BI.ttf"
+},
+"real": "Roboto Mono"
+},
+"Roboto Slab": {
+"cat": "SERIF",
+"files": {
+"R": "RobotoSlab-R.ttf",
+"B": "RobotoSlab-B.ttf"
+},
+"real": "Roboto Slab"
+},
+"Rubik": {
+"cat": "SANS_SERIF",
+"files": {
+"I": "Rubik-I.ttf",
+"BI": "Rubik-BI.ttf",
+"R": "Rubik-R.ttf",
+"B": "Rubik-B.ttf"
+},
+"real": "Rubik"
+},
+"Sacramento": {
+"cat": "HANDWRITING",
+"files": {
+"R": "Sacramento-R.ttf"
+},
+"real": "Sacramento"
+},
+"Saira Condensed": {
+"cat": "SANS_SERIF",
+"files": {
+"B": "SairaCondensed-B.ttf",
+"R": "SairaCondensed-R.ttf"
+},
+"real": "Saira Condensed"
+},
+"Saira Stencil One": {
+"cat": "DISPLAY",
+"files": {
+"R": "SairaStencilOne-R.ttf"
+},
+"real": "Saira Stencil One"
+},
+"Satisfy": {
+"cat": "HANDWRITING",
+"files": {
+"R": "Satisfy-R.ttf"
+},
+"real": "Satisfy"
+},
+"Shadows Into Light": {
+"cat": "HANDWRITING",
+"files": {
+"R": "ShadowsIntoLight-R.ttf"
+},
+"real": "Shadows Into Light"
+},
+"Share Tech Mono": {
+"cat": "MONOSPACE",
+"files": {
+"R": "ShareTechMono-R.ttf"
+},
+"real": "Share Tech Mono"
+},
+"Special Elite": {
+"cat": "DISPLAY",
+"files": {
+"R": "SpecialElite-R.ttf"
+},
+"real": "Special Elite"
+},
+"Spectral": {
+"cat": "SERIF",
+"files": {
+"B": "Spectral-B.ttf",
+"R": "Spectral-R.ttf",
+"I": "Spectral-I.ttf",
+"BI": "Spectral-BI.ttf"
+},
+"real": "Spectral"
+},
+"Staatliches": {
+"cat": "DISPLAY",
+"files": {
+"R": "Staatliches-R.ttf"
+},
+"real": "Staatliches"
+},
+"Teko": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "Teko-R.ttf",
+"B": "Teko-B.ttf"
+},
+"real": "Teko"
+},
+"Tinos": {
+"cat": "SERIF",
+"files": {
+"BI": "Tinos-BI.ttf",
+"B": "Tinos-B.ttf",
+"R": "Tinos-R.ttf",
+"I": "Tinos-I.ttf"
+},
+"real": "Tinos"
+},
+"Titillium Web": {
+"cat": "SANS_SERIF",
+"files": {
+"B": "TitilliumWeb-B.ttf",
+"BI": "TitilliumWeb-BI.ttf",
+"R": "TitilliumWeb-R.ttf",
+"I": "TitilliumWeb-I.ttf"
+},
+"real": "Titillium Web"
+},
+"Vollkorn": {
+"cat": "SERIF",
+"files": {
+"R": "Vollkorn-R.ttf",
+"B": "Vollkorn-B.ttf",
+"I": "Vollkorn-I.ttf",
+"BI": "Vollkorn-BI.ttf"
+},
+"real": "Vollkorn"
+},
+"Work Sans": {
+"cat": "SANS_SERIF",
+"files": {
+"R": "WorkSans-R.ttf",
+"B": "WorkSans-B.ttf",
+"I": "WorkSans-I.ttf",
+"BI": "WorkSans-BI.ttf"
+},
+"real": "Work Sans"
+},
+"Zilla Slab": {
+"cat": "SERIF",
+"files": {
+"I": "ZillaSlab-I.ttf",
+"BI": "ZillaSlab-BI.ttf",
+"R": "ZillaSlab-R.ttf",
+"B": "ZillaSlab-B.ttf"
+},
+"real": "Zilla Slab"
+}
+}

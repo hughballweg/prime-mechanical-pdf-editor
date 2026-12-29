@@ -1,7 +1,7 @@
 """One open PDF: reading it, changing it, undoing and saving. All page changes happen here."""
 import contextlib, datetime, json, math, os, re, sys, tempfile, uuid
 import fitz
-from . import geom as G
+from . import fonts, geom as G, objects
 
 fitz.TOOLS.mupdf_display_errors(False)
 SUBTYPE = {"pen": "Ink", "line": "Line", "arrow": "Line", "length": "Line", "polyline": "PolyLine", "arc": "PolyLine", "angle": "PolyLine", "duct": "PolyLine", "perimeter": "PolyLine", "polygon": "Polygon", "polycloud": "Polygon", "area": "Polygon", "rect": "Square", "cloud": "Square", "ellipse": "Circle", "text": "FreeText", "callout": "FreeText", "note": "Text", "highlight": "Highlight", "underline": "Underline", "strike": "StrikeOut", "squiggly": "Squiggly", "redact": "Square"}
@@ -170,11 +170,24 @@ class Pdf:
 
     def _form(self, ps, M):
         cmds, res = G.stream(ps); b = G.bbox(G.extent(ps)); box = [b[0], b[1], b[0]+b[2], b[1]+b[3]]; pb = G.bbox([G.app(M, p) for p in G.corners(b)])
-        fonts = {"sans": "Helvetica", "sansB": "Helvetica-Bold", "sansI": "Helvetica-Oblique", "sansBI": "Helvetica-BoldOblique"}
-        F = "".join(f"/{f}<</Type/Font/Subtype/Type1/BaseFont/{fonts[f]}/Encoding/WinAnsiEncoding>>" for f in res["fonts"]); X = "".join(f"/{i} {self._image(i)} 0 R" for i in res["imgs"]); E = "".join(f"/{k}{v}" for k, v in res["gs"].items())
+        plain = {"sans": "Helvetica", "sansB": "Helvetica-Bold", "sansI": "Helvetica-Oblique", "sansBI": "Helvetica-BoldOblique"}
+        F = "".join(f"/{f}<</Type/Font/Subtype/Type1/BaseFont/{plain[f]}/Encoding/WinAnsiEncoding>>" if f in plain else f"/{G.font_id(f)} {self._font(f)} 0 R" for f in res["fonts"]); X = "".join(f"/{i} {self._image(i)} 0 R" for i in res["imgs"]); E = "".join(f"/{k}{v}" for k, v in res["gs"].items())
         x = self.doc.get_new_xref(); self.doc.update_object(x, f"<</Type/XObject/Subtype/Form/BBox[{G.nums(box)}]/Matrix[{' '.join('%.6f' % v for v in M)}]/Resources<</Font<<{F}>>/XObject<<{X}>>/ExtGState<<{E}>>>>>>"); self.doc.update_stream(x, cmds.encode("latin-1"), new=1)
         return x, [pb[0], pb[1], pb[0]+pb[2], pb[1]+pb[3]]
 
+    def _font(self, key):
+        """The PDF object of a font for markups. One copy serves the whole file."""
+        cat = self.doc.pdf_catalog(); i = G.font_id(key); t, v = self.doc.xref_get_key(cat, f"PMFonts/{i}")
+        if t == "xref": return int(v.split()[0])
+        name, s = key.split("|"); p = fonts.everything()[name][s]; buf = fonts.small(p); f = fitz.Font(fontbuffer=buf); ps = re.sub(r"[^A-Za-z0-9-]", "", f.name) or i; new = self.doc.get_new_xref
+        W = []
+        for c in range(32, 256):
+            try: u = ord(bytes([c]).decode("cp1252")); W.append(round(f.glyph_advance(u)*1000) if f.has_glyph(u) else 0)
+            except UnicodeDecodeError: W.append(0)
+        a = new(); self.doc.update_object(a, "<<>>"); self.doc.update_stream(a, buf, new=1); self.doc.xref_set_key(a, "Length1", str(len(buf))); b = fitz.Rect(f.bbox); d = new(); self.doc.update_object(d, f"<</Type/FontDescriptor/FontName/{ps}/Flags 32/FontBBox[{' '.join(str(round(v*1000)) for v in (b.x0, b.y0, b.x1, b.y1))}]/ItalicAngle {-12 if 'I' in s else 0}/Ascent {round(f.ascender*1000)}/Descent {round(f.descender*1000)}/CapHeight 700/StemV {140 if 'B' in s else 80}/FontFile2 {a} 0 R>>")
+        x = new(); self.doc.update_object(x, f"<</Type/Font/Subtype/TrueType/BaseFont/{ps}/FirstChar 32/LastChar 255/Widths[{' '.join(map(str, W))}]/Encoding/WinAnsiEncoding/FontDescriptor {d} 0 R>>")
+        if self.doc.xref_get_key(cat, "PMFonts")[0] == "null": self.doc.xref_set_key(cat, "PMFonts", "<<>>")
+        self.doc.xref_set_key(cat, f"PMFonts/{i}", f"{x} 0 R"); return x
     def add_image(self, data):
         """Register picture bytes; returns (key, width, height)."""
         pm = fitz.Pixmap(data); key = "Im"+uuid.uuid4().hex[:8]; self._imgs[key] = data; return key, pm.width, pm.height
@@ -307,7 +320,7 @@ class Pdf:
                 B = [a for a in M if a["type"] == "scalebox"]
                 for a in B: self._drop(n, a["xref"])
                 if not sc: continue
-                w, h = self.size(n); k = G.page_k(w, h); p = G.scale_plan(sc, (w, h), k); a = {"type": "scalebox", "k": k, "color": "#111111", **(B[0] if B else {"author": self.author}), "scale": sc, "paper": [w, h]}
+                w, h = self.size(n); k = G.page_k(w, h); p = G.scale_plan(sc, (w, h), k, B[0].get("zoom", 1) if B else 1); a = {"type": "scalebox", "k": k, "color": "#111111", **(B[0] if B else {"author": self.author}), "scale": sc, "paper": [w, h]}
                 if B:  # it stays where it was put; the corner nearest the page's own corner holds still
                     x, y, ow, oh = a["box"]; a["box"] = list(a["box"]); G.set_size(a, p["w"], p["h"]); nw, nh = a["box"][2:]; a["box"][:2] = [max(0, x+ow-nw) if x+ow/2 > w/2 else x, max(0, y+oh-nh) if y+oh/2 > h/2 else y]
                 else: a["box"] = [*self._clear_spot(n, p["w"], p["h"], k, False), p["w"], p["h"]]
@@ -393,10 +406,11 @@ class Pdf:
         page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE, text=fitz.PDF_REDACT_TEXT_REMOVE)
         if hide: d.xref_set_key(page.xref, "Annots", kept[1]); d.reload_page(page)
 
-    def replace_text(self, n, unit, text, size=None, color=None, bold=None, change=True):
-        """Remove the old words from the file and write the new ones in the same place and style."""
+    def replace_text(self, n, unit, text, size=None, color=None, bold=None, change=True, font=None, ital=None):
+        """Remove the old words from the file and write the new ones in the same place, in the same style or a chosen one."""
+        look = font
         def go():
-            page = self.doc[n]; font, note = self.pick_font(page, unit["font"], unit["flags"], text, bold); self._erase(page, unit["mu"]); page = self.doc[n]
+            page = self.doc[n]; font, note = self.pick_font(page, unit["font"], unit["flags"], text, bold, look, ital); self._erase(page, unit["mu"]); page = self.doc[n]
             if not text.strip(): return note
             l0 = unit["lines"][0]; d, w = l0["dir"], self._down(l0["dir"]); s = size or unit["size"]; lead = unit["lead"]*(s/unit["size"]); lines = []
             for part in text.split("\n"):
@@ -429,10 +443,11 @@ class Pdf:
             d.xref_set_key(page.xref, "CropBox", crop[1] if crop[0] == "array" else "null")
             if rot: page.set_rotation(rot)
 
-    def pick_font(self, page, name, flags, text, bold=None):
+    def pick_font(self, page, name, flags, text, bold=None, look=None, ital=None):
         """The file's own font when it has every letter needed, else the nearest match. -> (font, message)"""
-        need = {ord(c) for c in text if c > " "}; plain = name.split("+")[-1]
-        for f in page.get_fonts(full=True) if bold is None else []:
+        need = {ord(c) for c in text if c > " "}; plain = name.split("+")[-1]; b, i = style_of(plain, flags); b = b if bold is None else bold; i = i if ital is None else ital; look = look or fonts.known(plain) if (look or bold is not None or ital is not None) else None
+        if look: return self.chosen(look, b, i, need, text)
+        for f in page.get_fonts(full=True) if bold is None and ital is None else []:
             if f[3].split("+")[-1] in (plain, name) or f[3] == name:
                 try:
                     buf = self.doc.extract_font(f[0])[3]
@@ -440,17 +455,22 @@ class Pdf:
                         font = fitz.Font(fontbuffer=buf)
                         if need and all(font.has_glyph(c) for c in need) and font.text_length("n", 100) > 5: return font, ""
                 except Exception: pass
-        low = plain.lower().replace(" ", ""); b = bold if bold is not None else bool(flags & 16) or bool(re.search("bold|black|heavy|semib|demi", low)); i = bool(flags & 2) or bool(re.search("ital|obli", low)); path = system_font(low, b, i)
+        low = plain.lower().replace(" ", ""); mine = fonts.known(plain); path = system_font(low, b, i) or fonts.path(mine, b, i)
         if path:
             try:
-                font = fitz.Font(fontfile=path)
-                if all(font.has_glyph(c) for c in need): return font, "" if re.sub(r"[^a-z]", "", low)[:5] in os.path.basename(path).lower() or "arial" in low or "helvet" in low else f"The font {plain} is not on this PC, so a close match was used."
+                font = fonts.cut(path, text)
+                if all(font.has_glyph(c) for c in need): return font, "" if mine or re.sub(r"[^a-z]", "", low)[:5] in os.path.basename(path).lower() or "arial" in low or "helvet" in low else f"The font {plain} is not on this PC, so a close match was used."
             except Exception: pass
         fam = "cour" if flags & 8 or re.search("cour|mono|consol", low) else "tiro" if flags & 4 and "helv" not in low and "arial" not in low or re.search("times|roman|serif|georgia|garamond", low) and "sans" not in low else "helv"
         code = {"helv": ("helv", "hebo", "heit", "hebi"), "tiro": ("tiro", "tibo", "tiit", "tibi"), "cour": ("cour", "cobo", "coit", "cobi")}[fam][b+2*i]; font = fitz.Font(code)
         if any(not font.has_glyph(c) for c in need): font = fitz.Font("cjk") if not b else font
         same = re.search("helv|arial|times|cour", low); return font, "" if same else f"The font {plain} could not be reused, so a close match was used."
 
+    def chosen(self, look, b, i, need, text):
+        """A font picked from the list. -> (font, message)"""
+        p = fonts.path(look, b, i); font = fonts.cut(p, text) if p else fitz.Font(("helv", "hebo", "heit", "hebi")[bool(b)+2*bool(i)])
+        if any(not font.has_glyph(c) for c in need): return fitz.Font("cjk"), f"{look} does not have every letter you typed, so another font was used."
+        return font, ""
     def replace_all(self, find, new, case=False, pages=None):
         count, rx = 0, re.compile(re.escape(find), 0 if case else re.I)
         with self.change("Replace text"):
@@ -460,13 +480,27 @@ class Pdf:
         if not count: self.past.pop(); 
         return count
 
-    def add_text(self, n, at, text, size, color):
-        """New words written into the page itself, not as a comment."""
+    def add_text(self, n, at, text, size, color, font=None, bold=False, ital=False):
+        """New words written into the page itself, not as a comment. They stay together as one thing."""
         with self.change("Add text"):
-            page = self.doc[n]; page.wrap_contents(); low = "arial"; path = system_font(low, False, False); need = {ord(c) for c in text if c > " "}; font = fitz.Font(fontfile=path) if path else fitz.Font("helv")
-            if any(not font.has_glyph(c) for c in need): font = fitz.Font("cjk")
+            page = self.doc[n]; page.wrap_contents(); need = {ord(c) for c in text if c > " "}; page = self.doc.reload_page(page); before = page.read_contents(); F, note = self.chosen(font or fonts.PLAIN, bold, ital, need, text)
             for i, line in enumerate(text.split("\n")):
-                if line.strip(): self._put(page, self.to_mu(page, [(at[0], at[1]+size*(1+1.2*i))])[0], line, font, size, G.rgb(color), -page.rotation)
+                if line.strip(): self._put(page, self.to_mu(page, [(at[0], at[1]+size*(1+1.2*i))])[0], line, F, size, G.rgb(color), -page.rotation)
+            page = self.doc.reload_page(page); after = page.read_contents()
+            if after.startswith(before): x = self.doc.get_new_xref(); self.doc.update_object(x, "<<>>"); self.doc.update_stream(x, before+b"\n/PMobj BMC\n"+after[len(before):]+b"\nEMC\n", new=1); self.doc.xref_set_key(page.xref, "Contents", f"{x} 0 R")
+        return note
+
+    # ------------------------------------------------------------ things in the page: moving, stretching, deleting
+    def layout(self, n): return objects.Layout(self, n)
+    def carry(self, n, L, ops, zoom): return objects.picture(self, n, L, ops, zoom)
+    def move_objects(self, n, L, ops, T, what="Move", **kw):
+        with self.change(what): objects.change(self, n, L, ops, T, **kw)
+    def restyle(self, n, units, **kw):
+        """Change the font, size or color of words in the page. -> message"""
+        note = ""
+        with self.change("Change text"):
+            for u in units: note = self.replace_text(n, u, u["text"], change=False, **kw) or note
+        return note
 
     def erase_box(self, n, quad):
         with self.change("Delete text"): self._erase(self.doc[n], [self.to_mu(self.doc[n], quad)])
@@ -788,6 +822,10 @@ def write_file(path, data):
 
 
 FILES = {"arial": ("arial", "arialbd", "ariali", "arialbi"), "helvetica": ("arial", "arialbd", "ariali", "arialbi"), "calibri": ("calibri", "calibrib", "calibrii", "calibriz"), "timesnewroman": ("times", "timesbd", "timesi", "timesbi"), "times": ("times", "timesbd", "timesi", "timesbi"), "couriernew": ("cour", "courbd", "couri", "courbi"), "courier": ("cour", "courbd", "couri", "courbi"), "verdana": ("verdana", "verdanab", "verdanai", "verdanaz"), "tahoma": ("tahoma", "tahomabd", "tahoma", "tahomabd"), "segoeui": ("segoeui", "segoeuib", "segoeuii", "segoeuiz"), "georgia": ("georgia", "georgiab", "georgiai", "georgiaz"), "trebuchet": ("trebuc", "trebucbd", "trebucit", "trebucbi"), "consolas": ("consola", "consolab", "consolai", "consolaz"), "candara": ("candara", "candarab", "candarai", "candaraz"), "cambria": ("cambriab", "cambriab", "cambriai", "cambriaz"), "comicsans": ("comic", "comicbd", "comici", "comicz"), "aptos": ("aptos", "aptos-bold", "aptos-italic", "aptos-bold-italic"), "garamond": ("gara", "garabd", "garait", "garabd"), "centurygothic": ("gothic", "gothicb", "gothici", "gothicbi"), "arialnarrow": ("arialn", "arialnb", "arialni", "arialnbi")}
+
+
+def style_of(plain, flags):
+    low = plain.lower(); return bool(flags & 16) or bool(re.search("bold|black|heavy|semib|demi", low)), bool(flags & 2) or bool(re.search("ital|obli", low))
 
 
 TWINS = {0x20: (0xa0,), 0x2d: (0xad, 0x2010, 0x2011), 0xb5: (0x3bc,), 0x3bc: (0xb5,), 0x3a9: (0x2126,), 0x2126: (0x3a9,), 0x394: (0x2206,), 0x2206: (0x394,), 0xb7: (0x2219, 0x387), 0x2022: (0x2219,), 0x2f: (0x2215, 0x2044), 0xaf: (0x2c9,), 0x7c: (0xa6,)}

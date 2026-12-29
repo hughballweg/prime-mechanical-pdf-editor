@@ -2,7 +2,8 @@
 import os, re, sys
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QStyle, QStyledItemDelegate, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QStyle, QStyledItemDelegate, QWidget
+from . import fonts as fonts_
 from .icons import icon
 from .theme import C
 
@@ -29,6 +30,19 @@ def tint_title(w, back="bar", ink="barink"):
 
 
 def rounded(m): m.setWindowFlags(m.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint); m.setAttribute(Qt.WA_TranslucentBackground); return m
+
+
+class FontBox(QComboBox):
+    """The list of fonts, each written in itself."""
+    picked = Signal(str)
+    class Row(QStyledItemDelegate):
+        def paint(self, q, o, i):
+            q.save(); on = o.state & (QStyle.State_Selected | QStyle.State_MouseOver); on and q.fillRect(o.rect, QColor(C["tint"])); name = i.data(); f = fonts_.qfont(name, 18); q.setPen(QColor(C["ink"])); q.setFont(f); r = o.rect.adjusted(12, 0, -8, 0); m = q.fontMetrics()
+            q.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, name if all(m.inFont(c) for c in name if c != " ") else name); q.restore()
+        def sizeHint(self, o, i): return QSize(250, 34)
+    def __init__(self):
+        super().__init__(); self.setFocusPolicy(Qt.NoFocus); self.setToolTip("Font"); self.setFixedWidth(168); self.setMaxVisibleItems(14); self.setStyleSheet("QComboBox { combobox-popup: 0; }"); self.addItems(fonts_.names()); self.setItemDelegate(self.Row(self)); self.view().setMinimumWidth(270); self.textActivated.connect(self.picked)
+    def show_font(self, name): self.blockSignals(True); i = self.findText(name or fonts_.PLAIN); self.setCurrentIndex(i); i < 0 and self.setPlaceholderText(name or ""); self.blockSignals(False)
 
 
 class Float(QWidget):
