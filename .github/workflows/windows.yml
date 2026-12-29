@@ -61,3 +61,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: Pictures from Windows, path: '\tmp\s_*.png', if-no-files-found: warn, retention-days: 14 }
+  publish:  # a download page for each new version, only after every check has passed
+    needs: windows
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Installer, path: got }
+      - name: Publish, unless this version is out already
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' app/pmpdf/__init__.py); [ -n "$V" ]
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$V" > /dev/null 2>&1; then echo "::notice title=publish::$V is out already"; exit 0; fi
+          Z="Prime.Mechanical.PDF.Editor.$V.Setup.zip"; (cd got && zip -q -0 "../$Z" "Prime Mechanical PDF Editor Setup.exe")
+          { printf 'Download **%s** below, choose "Extract All", and run Setup. It installs over an older version.\n\nIf Windows warns about an unknown publisher, choose "More info", then "Run anyway".\n\n' "$Z"; awk -v v="## $V" '$0==v{on=1;next} /^## /{on=0} on' CHANGES.md; } > notes.md
+          gh release create "v$V" "$Z" --target "$GITHUB_SHA" --title "Prime Mechanical PDF Editor $V" --notes-file notes.md
+          echo "::notice title=publish::$V is out"
