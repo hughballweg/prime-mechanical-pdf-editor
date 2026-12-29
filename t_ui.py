@@ -1,4 +1,4 @@
-import os; ROOT = os.path.dirname(os.path.abspath(__file__)); os.makedirs('/tmp/w/ui', exist_ok=True); HOME = '/tmp/pmhome-'+os.path.basename(__file__)
+import os; ROOT = os.path.dirname(os.path.abspath(__file__)); os.makedirs('/tmp/w/ui', exist_ok=True); HOME = os.path.abspath('/tmp').replace(os.sep,'/')+'/pmhome-'+os.path.basename(__file__)
 import sys,os,time,shutil,traceback
 if os.environ.get('PM_INSTALLED'):  # test the installed program, with the QtTest part it leaves out
     sys.path.insert(0,os.environ['PM_INSTALLED']+'/app'); import PySide6; X=os.environ['PM_QTTEST']; PySide6.__path__.append(X); os.add_dll_directory(X); os.add_dll_directory(os.path.dirname(PySide6.__file__))

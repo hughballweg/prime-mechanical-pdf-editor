@@ -1,7 +1,7 @@
 import os; ROOT = os.path.dirname(os.path.abspath(__file__)); os.makedirs('/tmp/w/ui', exist_ok=True)
 exec(open(ROOT+'/t_ui.py').read())
 import json,csv
-w.run('sample'); wait(500); shot('sample'); O='/tmp/w/ui/'; shutil.rmtree(O,ignore_errors=True); os.makedirs(O); S={'f':None}
+w.run('sample'); wait(500); shot('sample'); O=os.path.abspath('/tmp/w/ui').replace(os.sep,'/')+'/'; shutil.rmtree(O,ignore_errors=True); os.makedirs(O); S={'f':None}
 w.ask_save=lambda t,n,f:O+(S['f'] or n); FD=type('FD',(),{}); W.QFileDialog=FD
 FD.getOpenFileName=staticmethod(lambda *a,**k:(S['o'],'')); FD.getOpenFileNames=staticmethod(lambda *a,**k:(S['oo'],'')); FD.getExistingDirectory=staticmethod(lambda *a,**k:O); FD.getSaveFileName=staticmethod(lambda *a,**k:(O+(S['f'] or 'x.csv'),''))
 N=lambda:len(w.pdf)

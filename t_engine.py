@@ -1,5 +1,5 @@
 import os; ROOT = os.path.dirname(os.path.abspath(__file__)); os.makedirs('/tmp/w/ui', exist_ok=True)
-import sys; sys.path.insert(0,ROOT+'/app'); import fitz, math
+import sys; sys.path.insert(0,(os.environ.get('PM_INSTALLED') or ROOT)+'/app'); import fitz, math
 from pmpdf.engine import *; from pmpdf import geom as G
 ok=lambda n,c,x='': print('PASS' if c else 'FAIL',n,x)
 T=ROOT+'/testdata/'
@@ -29,3 +29,9 @@ r.header({"bc":"Page {page} of {pages}","br":"{bates}","prefix":"PM-","size":9})
 p.add_mark(0,{"type":"redact","quads":[G.corners((1460,780,230,25))],"color":"#000000"}); p.apply_redactions(); ok('redact','SAMPLE OFFICE' not in p.doc[0].get_text() and 'MECHANICAL' in p.doc[0].get_text())
 x=Pdf(data=p.data(password='abc'),password='abc'); ok('pw',x.locked)
 print('count',Pdf(path=T+'saved.pdf').replace_all('office','WORKROOM'))
+
+# text written with a Windows style font is found again, and letters the font lacks still work
+import glob
+f=glob.glob(os.environ.get('WINDIR','/none')+'/Fonts/arial.ttf')
+p=Pdf(path=T+'x1.pdf'); u=next(x for x in p.text_units(0) if 'MECHANICAL PLAN' in x['text']); p.replace_text(0,u,'A ROOF-TOP PLAN, 45 µ/Ω, naïve “Ø12”'); t=p.doc[0].get_text(); ok('edited text is found again','A ROOF-TOP PLAN, 45 µ/Ω, naïve “Ø12”' in t.replace('\u2126','Ω') and '\xa0' not in t,'Windows font' if f else 'built-in font')
+p.add_text(0,(200,300),'Checked ✓ 中文 done-now',14,'#000000'); t=p.doc[0].get_text(); ok('letters the font lacks','Checked ✓ 中文 done-now' in t); p=Pdf(data=p.data(garbage=4)); ok('kept in the saved file','A ROOF-TOP PLAN' in p.doc[0].get_text() and 'done-now' in p.doc[0].get_text())

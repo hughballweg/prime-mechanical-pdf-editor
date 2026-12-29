@@ -7,7 +7,7 @@ from pmpdf import theme, spell
 from pmpdf.spell import S
 from pmpdf.spellbox import SpellBox
 from pmpdf.printing import PrintBox
-O='/tmp/w/ui/'; os.makedirs(O,exist_ok=True)
+O=os.path.abspath('/tmp/w/ui').replace(os.sep,'/')+'/'; os.makedirs(O,exist_ok=True)
 none=lambda *a,**k:None; W.form=none
 # themes
 w.run('sample'); wait(300)

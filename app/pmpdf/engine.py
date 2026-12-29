@@ -368,7 +368,7 @@ class Pdf:
             except Exception: pass
         fam = "cour" if flags & 8 or re.search("cour|mono|consol", low) else "tiro" if flags & 4 and "helv" not in low and "arial" not in low or re.search("times|roman|serif|georgia|garamond", low) and "sans" not in low else "helv"
         code = {"helv": ("helv", "hebo", "heit", "hebi"), "tiro": ("tiro", "tibo", "tiit", "tibi"), "cour": ("cour", "cobo", "coit", "cobi")}[fam][b+2*i]; font = fitz.Font(code)
-        if any(not font.has_glyph(c) for c in need): font = fitz.Font("notos") if not b else font
+        if any(not font.has_glyph(c) for c in need): font = fitz.Font("cjk") if not b else font
         same = re.search("helv|arial|times|cour", low); return font, "" if same else f"The font {plain} could not be reused, so a close match was used."
 
     def replace_all(self, find, new, case=False, pages=None):
@@ -384,7 +384,7 @@ class Pdf:
         """New words written into the page itself, not as a comment."""
         with self.change("Add text"):
             page = self.doc[n]; page.wrap_contents(); low = "arial"; path = system_font(low, False, False); need = {ord(c) for c in text if c > " "}; font = fitz.Font(fontfile=path) if path else fitz.Font("helv")
-            if any(not font.has_glyph(c) for c in need): font = fitz.Font("notos")
+            if any(not font.has_glyph(c) for c in need): font = fitz.Font("cjk")
             for i, line in enumerate(text.split("\n")):
                 if line.strip(): self._put(page, self.to_mu(page, [(at[0], at[1]+size*(1+1.2*i))])[0], line, font, size, G.rgb(color), -page.rotation)
 
@@ -710,16 +710,22 @@ def write_file(path, data):
 FILES = {"arial": ("arial", "arialbd", "ariali", "arialbi"), "helvetica": ("arial", "arialbd", "ariali", "arialbi"), "calibri": ("calibri", "calibrib", "calibrii", "calibriz"), "timesnewroman": ("times", "timesbd", "timesi", "timesbi"), "times": ("times", "timesbd", "timesi", "timesbi"), "couriernew": ("cour", "courbd", "couri", "courbi"), "courier": ("cour", "courbd", "couri", "courbi"), "verdana": ("verdana", "verdanab", "verdanai", "verdanaz"), "tahoma": ("tahoma", "tahomabd", "tahoma", "tahomabd"), "segoeui": ("segoeui", "segoeuib", "segoeuii", "segoeuiz"), "georgia": ("georgia", "georgiab", "georgiai", "georgiaz"), "trebuchet": ("trebuc", "trebucbd", "trebucit", "trebucbi"), "consolas": ("consola", "consolab", "consolai", "consolaz"), "candara": ("candara", "candarab", "candarai", "candaraz"), "cambria": ("cambriab", "cambriab", "cambriai", "cambriaz"), "comicsans": ("comic", "comicbd", "comici", "comicz"), "aptos": ("aptos", "aptos-bold", "aptos-italic", "aptos-bold-italic"), "garamond": ("gara", "garabd", "garait", "garabd"), "centurygothic": ("gothic", "gothicb", "gothici", "gothicbi"), "arialnarrow": ("arialn", "arialnb", "arialni", "arialnbi")}
 
 
+TWINS = {0x20: (0xa0,), 0x2d: (0xad, 0x2010, 0x2011), 0xb5: (0x3bc,), 0x3bc: (0xb5,), 0x3a9: (0x2126,), 0x2126: (0x3a9,), 0x394: (0x2206,), 0x2206: (0x394,), 0xb7: (0x2219, 0x387), 0x2022: (0x2219,), 0x2f: (0x2215, 0x2044), 0xaf: (0x2c9,), 0x7c: (0xa6,)}
 def letters(page, font, text):
     """Fonts such as Arial use one shape for a space and a no-break space, or for a hyphen and a soft hyphen, and the file then
     names the wrong one: the words look right, but searching and copying miss them. Name the letters that were typed."""
-    want = {font.has_glyph(ord(c)): ord(c) for c in text if font.has_glyph(ord(c))}; d = page.parent
+    want = {font.has_glyph(ord(c)): ord(c) for c in set(text) if any(font.has_glyph(ord(c)) == font.has_glyph(t) != 0 for t in TWINS.get(ord(c), ()))}; d = page.parent
+    if not want: return
+    done = d.__dict__.setdefault("pm_named", set())
     for f in page.get_fonts():
         if f[2] != "Type0" or f[3].split("+")[-1].replace(" ", "") != font.name.replace(" ", ""): continue
         k, v = d.xref_get_key(f[0], "ToUnicode")
         if k != "xref": continue
-        x = int(v.split()[0]); src = d.xref_stream(x).decode("latin-1"); m = {}
-        for lo, hi, u in re.findall(r"<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>", src): m.update({g: u if g == int(lo, 16) else f"{int(u, 16)+g-int(lo, 16):0{len(u)}x}" for g in range(int(lo, 16), int(hi, 16)+1)})
+        x = int(v.split()[0])
+        if all((x, g, c) in done for g, c in want.items()): continue
+        done.update((x, g, c) for g, c in want.items()); src = d.xref_stream(x).decode("latin-1"); m = {}
+        for part in re.findall(r"beginbfrange(.*?)endbfrange", src, re.S):
+            for lo, hi, u in re.findall(r"<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>", part): m.update({g: u if g == int(lo, 16) else f"{int(u, 16)+g-int(lo, 16):0{len(u)}x}" for g in range(int(lo, 16), int(hi, 16)+1)})
         for part in re.findall(r"beginbfchar(.*?)endbfchar", src, re.S): m.update({int(g, 16): u for g, u in re.findall(r"<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>", part)})
         fix = {g: f"{c:04x}" for g, c in want.items() if c < 0x10000 and g in m and m[g].lower() != f"{c:04x}"}
         if not fix: continue
