@@ -99,6 +99,18 @@ def fmt_size(pt, sc):
     return f"{n if n or not f else ''}{' ' if n and f else ''}{f'{f}/{d}' if f else ''}\""
 
 
+PLAN = 12/9  # inches a point stands for at 1/8" = 1'-0", used to draw ducts before a scale is set
+
+
+def gap_for(real, sc):
+    """How wide a duct of this many inches is on the page."""
+    return real/(sc["k"] if sc else PLAN)
+
+
+def wide(a):
+    sc = a.get("scale"); return fmt_size(a["real"], {"k": 1, "sys": "ft"}) if a.get("real") and not sc else fmt_size(a["gap"], sc)
+
+
 def parse_sizes(s, sc):
     """What someone types while drawing, such as 12' 6" or 10' x 8', as lengths on the page in points."""
     out = []
@@ -154,7 +166,9 @@ def measured(a):
     if t == "area": return fmt_area(poly_area(a["pts"]), sc)
     if t == "count": return f"{len(a['pts'])} counted"
     if t == "angle": return f"{turned(a):.1f}".rstrip("0").rstrip(".")+"°"
-    if t == "duct": return f"{fmt_len(path_len(a['pts']), sc)}, {fmt_size(a['gap'], sc)} wide"
+    if t == "duct": return f"{fmt_len(path_len(a['pts']), sc)}, {wide(a)} wide"
+    if t == "notes": return "\n".join([a["title"]]+[f"{r['n']}. {r['t']}" for r in a["rows"]])
+    if t == "scalebox": return scale_words(a["scale"])
     if not a.get("cad"): return ""
     if t in ("line", "polyline"): return fmt_len(path_len(a["pts"]), sc)
     if t == "polygon": return f"{fmt_len(path_len(a['pts']+a['pts'][:1]), sc)} around, {fmt_area(poly_area(a['pts']), sc)}"
@@ -162,6 +176,111 @@ def measured(a):
     if t == "ellipse": return ("Ø "+fmt_size(a["box"][2], sc)) if abs(a["box"][2]-a["box"][3]) < .05 else f"{fmt_len(a['box'][2], sc)} × {fmt_len(a['box'][3], sc)}"
     if t == "arc": c = circle(a["pts"]); return "R "+fmt_len(c[2], sc) if c else ""
     return ""
+
+
+# ---------------------------------------------------------------- clouds with callouts and numbered notes, and the scale box
+def page_k(w, h): return min(2.6, max(1, min(w, h)/640))
+
+
+def outline(c): return corners(c["box"]) if "box" in c else c["pts"]
+
+
+def nearest(p, pts):
+    """The closest point of a closed outline."""
+    best = None
+    for a, b in zip(pts, pts[1:]+pts[:1]):
+        d = dist(a, b); u = 0 if not d else max(0, min(1, ((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/d/d)); q = (a[0]+(b[0]-a[0])*u, a[1]+(b[1]-a[1])*u)
+        if best is None or dist(p, q) < dist(p, best): best = q
+    return best
+
+
+def within(p, pts):
+    odd = False
+    for a, b in zip(pts, pts[1:]+pts[:1]):
+        if (a[1] > p[1]) != (b[1] > p[1]) and p[0] < (b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]: odd = not odd
+    return odd
+
+
+def touch(c, box):
+    """Where the arrow from a callout box meets the cloud."""
+    x, y, w, h = box; O = outline(c); e, q = min(((e, nearest(e, O)) for e in ((x, y+h/2), (x+w, y+h/2), (x+w/2, y), (x+w/2, y+h))), key=lambda v: dist(*v)); d = dist(e, q)
+    if d < 1e-6 or within(e, O): return q
+    r = min((6*c.get("k", 1)+c.get("width", 1.5)*1.5)*.8, d*.5); return q[0]+(e[0]-q[0])/d*r, q[1]+(e[1]-q[1])/d*r  # the bumps stick out this far
+
+
+def near_cloud(c, box):
+    """A note number's box, kept within a short distance of its cloud."""
+    x, y, w, h = box; p = (x+w/2, y+h/2); O = outline(c); q = nearest(p, O); d = dist(p, q); far = 58*c.get("k", 1)
+    if d <= far or within(p, O): return list(box)
+    return [q[0]+(p[0]-q[0])/d*far-w/2, q[1]+(p[1]-q[1])/d*far-h/2, w, h]
+
+
+def follow(marks, was=None, moved=()):
+    """What has to change so that callouts point at their clouds and note numbers stay close. was: clouds before they moved, by id."""
+    C = {a["id"]: a for a in marks if a["type"] in ("cloud", "polycloud") and a.get("id")}; out = []
+    for a in marks:
+        c = C.get(a.get("cloud"))
+        if not c or a["type"] not in ("callout", "ref"): continue
+        b = dict(a)
+        if a["type"] == "callout": b["tip"] = touch(c, a["box"]); same = a.get("tip") and dist(a["tip"], b["tip"]) < .02
+        else:
+            o = (was or {}).get(c["id"]); x, y, w, h = a["box"]
+            if o and a.get("id") not in moved:
+                p, q = bounds(o), bounds(c)
+                if abs(p[2]-q[2]) < .01 and abs(p[3]-q[3]) < .01: x += q[0]-p[0]; y += q[1]-p[1]
+            b["box"] = near_cloud(c, [x, y, w, h]); same = dist(a["box"][:2], b["box"][:2]) < .02
+        if not same: out.append(b)
+    return out
+
+
+def hexagon(x, y, w, h): return poly([(x, y+h/2), (x+w/4, y), (x+w*3/4, y), (x+w, y+h/2), (x+w*3/4, y+h), (x+w/4, y+h)], True)
+
+
+def numbered(n, x, y, w, color, lw):
+    """A hexagon with its number."""
+    h = w*.866; s = h*.56; return [{"d": hexagon(x, y, w, h), "stroke": color, "w": lw, "fill": "#ffffff", "fop": 1}, {"text": n, "x": x+(w-text_w(n, s, "sansB"))/2, "y": y+h/2+s*.36, "size": s, "font": "sansB", "color": color}]
+
+
+def notes_plan(a):
+    """Where each line of a notes box goes, in its own space: [(row, x, y, width, height, lines)]. Row None is the title."""
+    _, fw, _ = frame(a); s = a["size"]; p = PAD*1.6*a.get("k", 1); T = wrap(a["title"], fw-2*p, s*1.25, "sansB"); y = p; out = [(None, p, y, fw-2*p, len(T)*s*1.25*LH, T)]; y += out[0][4]+s*.5; x = p+s*2.9
+    for i, r in enumerate(a["rows"]):
+        L = wrap(r["t"], fw-x-p, s) if r["t"].strip() else [""]; h = max(s*2, len(L)*s*LH); out.append((i, x, y+(s*2-s*LH)/2 if len(L) == 1 else y, fw-x-p, max(s*LH, len(L)*s*LH), L)); y += h+s*.5
+    return out, y+p-s*.5
+
+
+def fit_notes(a): set_size(a, frame(a)[1], notes_plan(a)[1]); return a
+
+
+def scale_words(sc):
+    if sc.get("name") and sc["name"] != "set by hand": return "SCALE: "+sc["name"].replace(" (metric)", "")
+    v = 72*sc["k"]; return f"SCALE: 1:{v:,.4g} (measured)" if sc["sys"] == "m" else f"SCALE: 1\" = {v/12:,.2f}' (measured)" if v >= 12 else f"SCALE: 1\" = {v:.2f}\" (measured)"
+
+
+def scale_plan(sc, paper, k):
+    """The parts of a scale box: a bar in real sizes, and under it a ruler in true paper inches, both starting at the same place."""
+    m = sc["sys"] == "m"; big = min(paper) > 640; unit = 72/2.54 if m else 72; n = (7 if big else 5) if m else 3 if big else 2; L = n*unit
+    S = [v*10**e/25.4 for e in range(0, 8) for v in (1, 2, 5)] if m else [.125, .25, .5, 1, 2, 3, 6]+[12*v*10**e for e in range(0, 7) for v in (1, 2, 5)]
+    step = max([v for v in S if 4*v/sc["k"] <= L*1.02] or S[:1]); mm = lambda v: v*25.4
+    name = lambda v: "0" if not v else (f"{mm(v)/1000:g} m" if mm(v) >= 999.9 else f"{mm(v):.0f} mm") if m else f"{v/12:g}'" if step >= 12 else fmt_size(v, {"k": 1, "sys": "ft"})
+    s = 5.8*k; p = 7*k; w = max(L, 4*step/sc["k"])+2*p+s*2.6; end = f"{n} cm" if m else f'{n}"'
+    say = wrap(f"Measure it: the ruler is {end} long when this sheet is printed at full size, {paper[0]/72:.4g} x {paper[1]/72:.4g} in.", w-2*p, s); return {"s": s, "p": p, "w": w, "h": p*2+s*7.2+len(say)*s*LH, "step": step, "bar": step/sc["k"], "labels": [name(step*i) for i in range(5)], "unit": unit, "n": n, "cm": m, "say": say}
+
+
+def scale_shapes(a):
+    q = scale_plan(a["scale"], a["paper"], a.get("k", 1)); m, fw, fh = frame(a); s, p, c = q["s"], q["p"], a.get("color", "#111111"); lw = max(.5, s*.07); x0 = p+s*.5; it = [{"d": poly(corners((0, 0, fw, fh)), True), "stroke": c, "w": lw*1.6, "fill": "#ffffff", "fop": 1}]
+    put = lambda t, x, y, font="sans", size=s: it.append({"text": t, "x": x, "y": y, "size": size, "font": font, "color": c}); mid = lambda t, x, y: put(t, max(p*.4, x-text_w(t, s)/2), y); y = p+s*1.5
+    t = scale_words(a["scale"]); z = min(s*1.5, s*1.5*(fw-2*p)/max(1, text_w(t, s*1.5, "sansB"))); put(t, p, y, "sansB", z); y += s*1.75
+    for i, l in enumerate(q["labels"]): mid(l, x0+q["bar"]*i, y)
+    y += s*.4
+    for i in range(4): it.append({"d": poly(corners((x0+q["bar"]*i, y, q["bar"], s*.8)), True), "stroke": c, "w": lw, "fill": "#ffffff" if i % 2 else c, "fop": 1})
+    y += s*2; e = x0+q["n"]*q["unit"]; it.append({"d": poly([(x0, y), (e, y)]), "stroke": c, "w": lw}); D = 2 if q["cm"] else 8
+    for i in range(q["n"]*D+1): f = i % D; h = s*(1 if not f else .75 if f*2 == D else .55 if not q["cm"] and f % 2 == 0 else .35); x = x0+i*q["unit"]/D; it.append({"d": poly([(x, y), (x, y-h)]), "stroke": c, "w": lw})
+    y += s*1.15
+    for i in range(q["n"]+1): mid(("0" if not i else f"{i} cm" if q["cm"] else f'{i}"'), x0+i*q["unit"], y)
+    y += s*.4
+    for i, l in enumerate(q["say"]): put(l, p, y+s*.95+i*s*LH)
+    return [{"g": m, "items": it}]
 
 
 # ---------------------------------------------------------------- primitives
@@ -267,7 +386,7 @@ def sizes(a):
     c, s, rot, w = a.get("color", "#000000"), a.get("size", 10), a.get("rot", 0), a.get("width", 1)/2; put = lambda txt, p, q, off=w: size_text(txt, p, q, s, c, pos, rot, off)
     if t in ("line", "polyline", "polygon", "duct"):
         P = a["pts"]+(a["pts"][:1] if t == "polygon" else []); L = [(p, q) for p, q in zip(P, P[1:]) if dist(p, q) > s*.8 or len(P) == 2]
-        return [put(fmt_len(dist(p, q), sc)+(f"  ({fmt_size(a['gap'], sc)} wide)" if t == "duct" and not i else ""), p, q, w+(a["gap"]/2 if t == "duct" else 0)) for i, (p, q) in enumerate(L)]
+        return [put(fmt_len(dist(p, q), sc)+(f"  ({wide(a)} wide)" if t == "duct" and not i else ""), p, q, w+(a["gap"]/2 if t == "duct" else 0)) for i, (p, q) in enumerate(L)]
     if t == "rect":
         x, y, W, H = a["box"]; up = pos == "above"; X, Y = (x, y) if up else (x+W, y+H); return [put(fmt_len(W, sc), (x, Y), (x+W, Y)), put(fmt_len(H, sc), (X, y+H), (X, y))]
     if t == "ellipse": x, y, W, H = a["box"]; Y = y if pos == "above" else y+H; return [put(measured(a), (x, Y), (x+W, Y))]
@@ -333,6 +452,17 @@ def drawn(a):
             items.append({"d": box, **({"stroke": c, "w": w, "op": op} if call or a.get("border") else {}), "fill": a.get("fill") or ("#ffffff" if call else None), "fop": op})
         items += [{"text": l, "x": p, "y": p+s*.95+i*s*LH, "size": s, "font": "sans", "color": c, "op": op} for i, l in enumerate(wrap(a["text"], fw-2*p, s)) if l]
         return out+[{"g": m, "items": items}]
+    if t == "ref": m, W, H = frame(a); return [{"g": m, "items": numbered(a["text"], 0, 0, W, c, max(.8, W*.055))}]
+    if t == "scalebox": return scale_shapes(a)
+    if t == "notes":
+        m, W, H = frame(a); s = a["size"]; it = [{"d": poly(corners((0, 0, W, H)), True), "stroke": c, "w": max(.6, s*.08), "fill": "#ffffff", "fop": 1}]
+        for i, x, y, w_, h_, L in notes_plan(a)[0]:
+            z = s*1.25 if i is None else s
+            if i is not None:
+                it += numbered(a["rows"][i]["n"], PAD*1.6*k, (y-(s*2-s*LH)/2 if len(L) == 1 else y), s*2.3, c, max(.6, s*.09))
+                if not a["rows"][i]["t"].strip(): it.append({"d": poly([(x, y+h_), (x+w_, y+h_)]), "stroke": c, "w": max(.4, s*.05), "op": .45})
+            it += [{"text": l, "x": x, "y": y+z*.95+j*z*LH, "size": z, "font": "sansB" if i is None else "sans", "color": c} for j, l in enumerate(L) if l]
+        return [{"g": m, "items": it}]
     if t == "note":
         r = 11*k; body = [("M", 0, r*.25), ("C", 0, 0, 0, 0, r*.25, 0), ("L", r*1.75, 0), ("C", r*2, 0, r*2, 0, r*2, r*.25), ("L", r*2, r*1.2), ("C", r*2, r*1.45, r*2, r*1.45, r*1.75, r*1.45), ("L", r*.95, r*1.45), ("L", r*.45, r*1.95), ("L", r*.45, r*1.45), ("L", r*.25, r*1.45), ("C", 0, r*1.45, 0, r*1.45, 0, r*1.2), ("Z",)]
         return [{"g": turn(a.get("rot", 0), *a["at"]), "items": [{"d": body, "fill": c, "fop": op, "stroke": "#ffffff", "w": k}, {"d": poly([(r*.4, r*.5), (r*1.6, r*.5)]), "stroke": "#ffffff", "w": 1.4*k}, {"d": poly([(r*.4, r*.95), (r*1.2, r*.95)]), "stroke": "#ffffff", "w": 1.4*k}]}]

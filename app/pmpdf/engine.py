@@ -5,7 +5,9 @@ from . import geom as G
 
 fitz.TOOLS.mupdf_display_errors(False)
 SUBTYPE = {"pen": "Ink", "line": "Line", "arrow": "Line", "length": "Line", "polyline": "PolyLine", "arc": "PolyLine", "angle": "PolyLine", "duct": "PolyLine", "perimeter": "PolyLine", "polygon": "Polygon", "polycloud": "Polygon", "area": "Polygon", "rect": "Square", "cloud": "Square", "ellipse": "Circle", "text": "FreeText", "callout": "FreeText", "note": "Text", "highlight": "Highlight", "underline": "Underline", "strike": "StrikeOut", "squiggly": "Squiggly", "redact": "Square"}
-NAMES = {"pen": "Pencil", "line": "Line", "arrow": "Arrow", "length": "Distance", "polyline": "Polyline", "arc": "Arc", "angle": "Angle", "duct": "Duct", "perimeter": "Perimeter", "polygon": "Polygon", "polycloud": "Cloud", "area": "Area", "rect": "Rectangle", "cloud": "Cloud", "ellipse": "Oval", "text": "Text box", "callout": "Callout", "note": "Note", "highlight": "Highlight", "underline": "Underline", "strike": "Strikeout", "squiggly": "Squiggly", "redact": "Marked for redaction", "stamp": "Stamp", "count": "Count", "check": "Check mark", "cross": "Cross", "dot": "Dot", "ink": "Signature", "picture": "Picture"}
+NAMES = {"pen": "Pencil", "line": "Line", "arrow": "Arrow", "length": "Distance", "polyline": "Polyline", "arc": "Arc", "angle": "Angle", "duct": "Duct", "perimeter": "Perimeter", "polygon": "Polygon", "polycloud": "Cloud", "area": "Area", "rect": "Rectangle", "cloud": "Cloud", "ellipse": "Oval", "text": "Text box", "callout": "Callout", "note": "Note", "highlight": "Highlight", "underline": "Underline", "strike": "Strikeout", "squiggly": "Squiggly", "redact": "Marked for redaction", "stamp": "Stamp", "count": "Count", "check": "Check mark", "cross": "Cross", "dot": "Dot", "ink": "Signature", "picture": "Picture", "ref": "Note number", "notes": "Notes box", "scalebox": "Scale box"}
+
+CLOUDS = ("cloud", "polycloud"); LINKED = CLOUDS+("callout", "ref", "notes")
 
 
 def pdfstr(s):
@@ -23,6 +25,12 @@ def tup(m):
     return (m.a, m.b, m.c, m.d, m.e, m.f)
 
 
+def page_scales(doc):
+    t, v = doc.xref_get_key(doc.pdf_catalog(), "PMScales")
+    try: return {int(k): s for k, s in json.loads(v).items()} if t == "string" else {}
+    except ValueError: return {}
+
+
 class Locked(Exception):
     pass
 
@@ -38,7 +46,7 @@ class Pdf:
         if self.doc.page_count < 1: raise ValueError("This file has no pages.")
         self.keep_pw = password if self.locked else None; self.new_pw = None
         self.past, self.future, self.dirty, self.rev, self.saved_rev, self.on_change = [], [], False, 0, 0, None
-        self.scales = {}; self._imgs = {}; self.snap = None
+        self.scales = {}; self._imgs = {}; self.snap = None; self.author = ""
         try: self.scales = {int(k): v for k, v in json.loads(self._cat("PMScales") or "{}").items()}
         except Exception: pass
 
@@ -78,7 +86,8 @@ class Pdf:
         kw = dict(garbage=garbage, deflate=True, use_objstms=1)
         if pw or owner: kw.update(encryption=fitz.PDF_ENCRYPT_AES_256, user_pw=pw or "", owner_pw=owner or uuid.uuid4().hex, permissions=-1 if perm is None else perm)
         else: kw["encryption"] = fitz.PDF_ENCRYPT_NONE
-        return self.doc.tobytes(**kw)
+        if garbage < 2: return self.doc.tobytes(**kw)
+        with fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf") as d: return d.tobytes(**kw)  # cleaning up gives everything new numbers, so it is done on a copy
 
     def current(self, **kw):
         """The file as it would be saved. Untouched files keep their exact bytes, so signatures stay valid."""
@@ -125,6 +134,7 @@ class Pdf:
         with self.change("Insert pages"):
             n = len(other.doc if isinstance(other, Pdf) else other); to = n-1 if to < 0 else to; self._shift(at, to-frm+1)
             src = other.doc if isinstance(other, Pdf) else other; self.doc.insert_pdf(src, from_page=frm, to_page=to, start_at=at if at < len(self) else -1, widgets=True)
+            self.scales.update({at+i-frm: v for i, v in (other.scales if isinstance(other, Pdf) else page_scales(src)).items() if frm <= i <= to})
     def duplicate(self, ns):
         with self.change("Duplicate pages"):
             src = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf")
@@ -135,7 +145,7 @@ class Pdf:
         with self.change("Replace page"):
             self.doc.insert_pdf(other, from_page=frm, to_page=frm, start_at=n); self.doc.delete_page(n+1)
     def extract(self, ns):
-        d = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf"); d.select(list(ns)); return d.tobytes(garbage=4, deflate=True)
+        d = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf"); d.select(list(ns)); sc = {i: self.scales[n] for i, n in enumerate(ns) if n in self.scales}; d.xref_set_key(d.pdf_catalog(), "PMScales", pdfstr(json.dumps(sc)) if sc else "null"); return d.tobytes(garbage=4, deflate=True)
     def crop(self, ns, box, ref):
         """box is in base space of page ref; the same margins are used on every page."""
         w, h = self.size(ref); l, t, r, b = box[0]/w, box[1]/h, (box[0]+box[2])/w, (box[1]+box[3])/h
@@ -176,6 +186,8 @@ class Pdf:
     def _write_mark(self, n, a):
         page = self.doc[n]; M = self.M(page); a = dict(a); a.pop("xref", None); a.setdefault("id", uuid.uuid4().hex[:12]); a.setdefault("at_time", datetime.datetime.now().isoformat(timespec="seconds"))
         if G.scaled(a): a["scale"] = self.scales.get(n)
+        if a["type"] == "duct" and a["scale"]: a["real"] = a["gap"]*a["scale"]["k"]
+        if a["type"] == "scalebox": a["scale"] = self.scales.get(n) or a["scale"]
         ap, rect = self._form(G.shapes(a), M); page = self.doc[n]; P = lambda pts: G.nums([v for p in pts for v in G.app(M, p)]); t = a["type"]; st = SUBTYPE.get(t, "Stamp"); when = "D:"+re.sub(r"\D", "", a["at_time"])[:14]
         body = "\n".join(s for s in (a.get("text") or G.measured(a), a.get("note")) if s); col = a.get("color", "#000000")
         d = f"/Type/Annot/Subtype/{st}/Rect[{G.nums(rect)}]/P {page.xref} 0 R/F 4/C[{G.nums(G.rgb(col))}]/CA {G.num(a.get('op', 1))}/NM(pm-{a['id']})/T{pdfstr(a.get('author'))}/M({when})/CreationDate({when})/Contents{pdfstr(body)}/AP<</N {ap} 0 R>>"
@@ -217,10 +229,13 @@ class Pdf:
         m = re.match(r"D:(\d{4})(\d\d)(\d\d)(\d\d)?(\d\d)?", s or ""); return f"{m[1]}-{m[2]}-{m[3]}T{m[4] or '00'}:{m[5] or '00'}:00" if m else ""
 
     def add_mark(self, n, a):
-        with self.change("Add "+NAMES.get(a["type"], "markup").lower()): x = self._write_mark(n, a)
-        return x
+        with self.change("Add "+NAMES.get(a["type"], "markup").lower()): x = self._write_mark(n, a); m = self._tidy(n, a["type"] == "ref") if a["type"] in LINKED else {}
+        return m.get(x, x)
     def add_marks(self, items):
-        with self.change("Add markup"): return [self._write_mark(n, a) for n, a in items]
+        with self.change("Add markup"):
+            out = [(n, self._write_mark(n, a)) for n, a in items]; m = {}
+            for n in {n for n, a in items if a["type"] in LINKED}: m.update({(n, k): v for k, v in self._tidy(n, any(a["type"] == "ref" for p, a in items if p == n)).items()})
+        return [m.get(k, k[1]) for k in out]
     def set_marks(self, n, marks, old=None):
         """Write changed marks back. 'other' marks are moved or stretched from old box to new box."""
         with self.change("Edit markup"):
@@ -228,10 +243,75 @@ class Pdf:
             for i, a in enumerate(marks):
                 if a["type"] in ("other", "picture"): self._stretch(n, a["xref"], old[i]["box"], a["box"], a.get("text")); out.append(a["xref"])
                 else: self._drop(n, a["xref"]); out.append(self._write_mark(n, a))
-            return out
+            if any(a["type"] in LINKED for a in marks): m = self._tidy(n, False, {a["id"]: a for a in old or [] if a.get("id") and a["type"] in CLOUDS}, {a.get("id") for a in marks}); out = [m.get(x, x) for x in out]
+        return out
     def remove_marks(self, n, xrefs):
+        """Take marks off. What belongs to a cloud goes with it."""
+        M = self.marks(n); gone = {a["id"] for a in M if a["xref"] in xrefs and a["type"] in CLOUDS and a.get("id")}; xrefs = set(xrefs) | {a["xref"] for a in M if a.get("cloud") in gone}
         with self.change("Delete markup"):
             for x in xrefs: self._drop(n, x)
+            if any(a["type"] == "ref" for a in M): self._tidy(n)
+
+    # ------------------------------------------------------------ clouds, note numbers, the notes box and the scale box
+    def _tidy(self, n, make=False, was=None, moved=()):
+        """Point callouts at their clouds, keep note numbers close, and keep one line in the notes box for each number in use. -> {old xref: new xref}"""
+        M = self.marks(n); new = {}
+        for b in G.follow(M, was, moved): self._drop(n, b["xref"]); new[b["xref"]] = self._write_mark(n, b)
+        used = sorted({a["text"] for a in M if a["type"] == "ref"}, key=int); box = next((a for a in M if a["type"] == "notes"), None)
+        if box is None:
+            if make and used: self._write_mark(n, self._new_notes(n, used))
+            return new
+        rows = [r for r in box["rows"] if r["n"] in used or r["t"].strip()]; rows += [{"n": u, "t": ""} for u in used if all(r["n"] != u for r in rows)]; rows.sort(key=lambda r: int(r["n"]))
+        if rows != box["rows"]: self._drop(n, box["xref"]); new[box["xref"]] = self._write_mark(n, G.fit_notes({**box, "rows": rows}))
+        return new
+    def _new_notes(self, n, used):
+        w, h = self.size(n); k = G.page_k(w, h); a = {"type": "notes", "title": "NOTES:", "rows": [{"n": u, "t": ""} for u in used], "size": 8*k, "k": k, "color": "#111111", "box": [0, 0, min(190*k, w*.6), 10], "author": self.author}
+        G.fit_notes(a); a["box"][:2] = self._clear_spot(n, a["box"][2], max(a["box"][3], 60*k), k, True); return a
+    def next_number(self, n): return str(min(99, max([int(a["text"]) for a in self.marks(n) if a["type"] == "ref"]+[int(r["n"]) for a in self.marks(n) if a["type"] == "notes" for r in a["rows"]], default=0)+1))
+    def renumber(self, n, a, num):
+        """Give a hexagon another number. Its explanation goes along when no other hexagon uses the old one."""
+        with self.change("Change note number"):
+            M = self.marks(n); box = next((m for m in M if m["type"] == "notes"), None); self._drop(n, a["xref"]); x = self._write_mark(n, {**a, "text": num})
+            if box and not any(m["type"] == "ref" and m["text"] == a["text"] and m["xref"] != a["xref"] for m in M) and all(r["n"] != num for r in box["rows"]): self._drop(n, box["xref"]); self._write_mark(n, {**box, "rows": [{**r, "n": num} if r["n"] == a["text"] else r for r in box["rows"]]})
+            m = self._tidy(n, True)
+        return m.get(x, x)
+    def _clear_spot(self, n, w, h, k, top):
+        """The empty place nearest the top right corner, or the bottom right one. On a full sheet, the place that covers the least, words above all."""
+        W, H = self.size(n); f = min(1, 420/max(W, H)); pm = self.doc[n].get_pixmap(matrix=fitz.Matrix(f, f), colorspace=fitz.csGRAY, alpha=False); pw, ph, st, S = pm.width, pm.height, pm.stride, pm.samples; paper = max(range(256), key=S.count); edge = 20*k
+        ink = [[int(abs(v-paper) > 10) for v in S[y*st:y*st+pw]] for y in range(ph)]
+        for b in [q[0] for q in self.words(n)]:
+            for y in range(max(0, int(b[1]*f)), min(ph, math.ceil((b[1]+b[3])*f))): a, z = max(0, int(b[0]*f)), min(pw, math.ceil((b[0]+b[2])*f)); ink[y][a:z] = [12]*max(0, z-a)
+        T = [[0]*(pw+1)]
+        for row in ink:
+            up, t, out = T[-1], 0, [0]
+            for x, v in enumerate(row): t += v; out.append(up[x+1]+t)
+            T.append(out)
+        x1, y1 = W-w-edge, edge if top else H-h-edge; best = None; step = max(3, 4*k); pad = 3*k; full = w*h*f*f
+        for i in range(int(W*.42/step)+1):
+            for j in range(int(H*.42/step)+1):
+                x, y = x1-i*step, y1+(j if top else -j)*step
+                if x < 0 or y < 0 or y+h > H: break
+                a, b, c, d = max(0, int((x-pad)*f)), max(0, int((y-pad)*f)), min(pw, math.ceil((x+w+pad)*f)), min(ph, math.ceil((y+h+pad)*f)); v = T[d][c]-T[b][c]-T[d][a]+T[b][a]; cost = (i*step/W+j*step/H)+(.45+v/full*6 if v else 0)
+                if best is None or cost < best[0]: best = (cost, x, y)
+        return [max(0, best[1] if best else x1), max(0, best[2] if best else y1)]
+    def set_scale(self, sc, pages):
+        """Set or clear the scale of pages. Lengths stay as drawn and show new sizes; ducts keep their real width, so they are drawn wider or narrower."""
+        with self.change("Set scale"):
+            for n in pages:
+                old = self.scales.get(n); M = self.marks(n)
+                if sc: self.scales[n] = sc
+                else: self.scales.pop(n, None)
+                for a in M:
+                    if a["type"] == "duct" and sc: a["gap"] = (a["gap"]*old["k"] if old else a.get("real") or a["gap"]/72)/sc["k"]
+                    if G.scaled(a): self._drop(n, a["xref"]); self._write_mark(n, a)
+                B = [a for a in M if a["type"] == "scalebox"]
+                for a in B: self._drop(n, a["xref"])
+                if not sc: continue
+                w, h = self.size(n); k = G.page_k(w, h); p = G.scale_plan(sc, (w, h), k); a = {"type": "scalebox", "k": k, "color": "#111111", **(B[0] if B else {"author": self.author}), "scale": sc, "paper": [w, h]}
+                if B:  # it stays where it was put; the corner nearest the page's own corner holds still
+                    x, y, ow, oh = a["box"]; a["box"] = list(a["box"]); G.set_size(a, p["w"], p["h"]); nw, nh = a["box"][2:]; a["box"][:2] = [max(0, x+ow-nw) if x+ow/2 > w/2 else x, max(0, y+oh-nh) if y+oh/2 > h/2 else y]
+                else: a["box"] = [*self._clear_spot(n, p["w"], p["h"], k, False), p["w"], p["h"]]
+                self._write_mark(n, a)
     def _stretch(self, n, xref, old, new, text=None):
         page = self.doc[n]; M = self.M(page); o, w = (G.bbox([G.app(M, p) for p in G.corners(b)]) for b in (old, new)); sx, sy = (w[2]/o[2] if o[2] else 1), (w[3]/o[3] if o[3] else 1)
         for key in ("Rect", "L", "Vertices", "QuadPoints", "InkList", "CL"):

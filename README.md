@@ -30,6 +30,7 @@ python t_engine.py
 python t_ui1.py
 python t_ui2.py
 python t_ui3.py
+python t_ui4.py
 ```
 
 Every push to `main` also builds the installer at GitHub, installs it on a real Windows machine there, and runs all of these plus `t_frame.py`, which tries the window's buttons with a real mouse. See the Actions tab. Each run keeps its installer under "Artifacts" for 90 days. When the version in `app/pmpdf/__init__.py` is new and every check passes, the installer is published on the Releases page with its notes from `CHANGES.md`. The same version number is also in `src/`.

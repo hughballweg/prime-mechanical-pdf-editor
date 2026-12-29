@@ -20,14 +20,14 @@ ANY = "PDFs, pictures and Office files (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.
 OFFICE = (".docx", ".doc", ".rtf", ".xlsx", ".xls", ".pptx", ".ppt")
 HOME = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.config"), APP)
 STYLE0 = {"color": "#e0232e", "op": 1, "width": 1.5, "size": 12, "fill": None}
-STYLES = {"highlight": {"color": "#ffd60a", "op": .5}, "underline": {"color": "#1b8a3a"}, "ink": {"color": "#12262b"}, "check": {"color": "#12262b"}, "note": {"color": "#f08c00"}, "text": {"color": "#111111"}, "count": {"color": "#1565c0"}, "length": {"color": "#1565c0"}, "perimeter": {"color": "#1565c0"}, "area": {"color": "#1565c0"}, "redact": {"color": "#000000"}, "cad": {"color": "#1f2f7a", "size": 11}}
-SAME = {"cad:line": "cad", "cad:poly": "cad", "cad:rect": "cad", "cad:circle": "cad", "cad:arc": "cad", "cad:duct": "cad", "cad:angle": "cad", "cross": "check", "dot": "check", "addtext": "text", "date": "text"}
+STYLES = {"highlight": {"color": "#ffd60a", "op": .5}, "underline": {"color": "#1b8a3a"}, "ink": {"color": "#12262b"}, "check": {"color": "#12262b"}, "note": {"color": "#f08c00"}, "text": {"color": "#111111"}, "count": {"color": "#1565c0"}, "notes": {"color": "#111111", "size": 8}, "scalebox": {"color": "#111111"}, "length": {"color": "#1565c0"}, "perimeter": {"color": "#1565c0"}, "area": {"color": "#1565c0"}, "redact": {"color": "#000000"}, "cad": {"color": "#1f2f7a", "size": 11}}
+SAME = {"cloudcall": "cloud", "cloudref": "cloud", "cad:line": "cad", "cad:poly": "cad", "cad:rect": "cad", "cad:circle": "cad", "cad:arc": "cad", "cad:duct": "cad", "cad:angle": "cad", "cross": "check", "dot": "check", "addtext": "text", "date": "text"}
 STAMPS = [("APPROVED", "#1b8a3a"), ("APPROVED AS NOTED", "#1b8a3a"), ("REVISE AND RESUBMIT", "#e0232e"), ("REJECTED", "#e0232e"), ("FOR REVIEW", "#1565c0"), ("FOR CONSTRUCTION", "#1565c0"), ("NOT FOR CONSTRUCTION", "#e0232e"), ("AS BUILT", "#1565c0"), ("FIELD VERIFY", "#f08c00"), ("RECEIVED", "#1565c0"), ("VOID", "#e0232e"), ("DRAFT", "#5b6b70"), ("CONFIDENTIAL", "#e0232e"), ("PAID", "#1b8a3a")]
 # (icon, label, command, tip) or None for a divider. "t:x" picks a tool, "m:x" opens a menu.
 T = {"hand": ("hand", "Hand", "t:hand", "Move the page (H)"), "select": ("select", "Select", "t:select", "Select text and markups, fill in fields (V)"), "blank": ("new", "Blank page", "insblank", "Add an empty sheet in any size")}
 TOOLS = {
-    "Home": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Type new words into the page"), T["blank"], ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("highlight", "Highlight", "t:highlight", "U"), ("cloud", "Cloud", "t:cloud", "C"), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), ("length", "Length", "t:length", "M"), None, ("sign", "Fill && sign", "m:sign", "Add your signature (G)"), ("merge", "Combine", "combine", "Join files into one PDF"), ("ocr", "OCR", "ocr", "Make scanned pages searchable"), ("word", "To Word", "to:word", "Save as a Word document"), ("excel", "To Excel", "to:excel", "Save as an Excel workbook that looks like the page")],
-    "Comment": [T["select"], T["hand"], None, ("highlight", "Highlight", "t:highlight", "U"), ("underline", "Underline", "t:underline", ""), ("strike", "Strikeout", "t:strike", ""), ("squiggly", "Squiggly", "t:squiggly", ""), None, ("cloud", "Cloud", "t:cloud", "C"), ("polycloud", "Free cloud", "t:polycloud", ""), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), None, ("pen", "Pencil", "t:pen", "P"), ("eraser", "Eraser", "t:eraser", "Rub out pencil lines"), ("line", "Line", "t:line", "L"), ("arrow", "Arrow", "t:arrow", "A"), ("rect", "Rectangle", "t:rect", "R"), ("ellipse", "Oval", "t:ellipse", "O"), ("polyline", "Polyline", "t:polyline", ""), ("polygon", "Polygon", "t:polygon", ""), None, ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
+    "Home": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Type new words into the page"), T["blank"], ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("highlight", "Highlight", "t:highlight", "U"), ("cloud", "Cloud", "t:cloud", "C"), ("cloudcall", "Cloud + callout", "t:cloudcall", "Drag a cloud, then type in its text box. The arrow finds the cloud."), ("cloudref", "Cloud + note", "t:cloudref", "Drag a cloud, then type its note number"), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), ("length", "Length", "t:length", "M"), None, ("sign", "Fill && sign", "m:sign", "Add your signature (G)"), ("merge", "Combine", "combine", "Join files into one PDF"), ("ocr", "OCR", "ocr", "Make scanned pages searchable"), ("word", "To Word", "to:word", "Save as a Word document"), ("excel", "To Excel", "to:excel", "Save as an Excel workbook that looks like the page")],
+    "Comment": [T["select"], T["hand"], None, ("highlight", "Highlight", "t:highlight", "U"), ("underline", "Underline", "t:underline", ""), ("strike", "Strikeout", "t:strike", ""), ("squiggly", "Squiggly", "t:squiggly", ""), None, ("cloud", "Cloud", "t:cloud", "C"), ("cloudcall", "Cloud + callout", "t:cloudcall", "Drag a cloud, then type in its text box. The arrow finds the cloud."), ("cloudref", "Cloud + note", "t:cloudref", "Drag a cloud, then type its note number"), ("polycloud", "Free cloud", "t:polycloud", ""), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), None, ("pen", "Pencil", "t:pen", "P"), ("eraser", "Eraser", "t:eraser", "Rub out pencil lines"), ("line", "Line", "t:line", "L"), ("arrow", "Arrow", "t:arrow", "A"), ("rect", "Rectangle", "t:rect", "R"), ("ellipse", "Oval", "t:ellipse", "O"), ("polyline", "Polyline", "t:polyline", ""), ("polygon", "Polygon", "t:polygon", ""), None, ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
     "Draw": [T["select"], T["hand"], ("scale", "Set scale", "scale", "Tell the program the drawing's scale"), None, ("line", "Line", "t:cad:line", "Click the start and the end, or type a length"), ("polyline", "Joined lines", "t:cad:poly", "Click each corner, press Enter to finish"), ("rect", "Box", "t:cad:rect", "Click two corners, or type a size such as 10' x 8'"), ("circle", "Circle", "t:cad:circle", "Click the center, then the edge, or type how wide it is"), ("arc", "Arc", "t:cad:arc", "Click the start, the end, then a point it passes through"), ("duct", "Duct", "t:cad:duct", "Two parallel lines, for ducts, walls and pipes"), ("offset", "Offset", "offset", "Copy what is selected at an exact distance"), None, ("length", "Dimension", "t:length", "Measure between two points (M)"), ("angle", "Angle", "t:cad:angle", "Click a leg, the corner, then the other leg"), ("perimeter", "Path", "t:perimeter", "Click each corner, double-click to finish"), ("area", "Area", "t:area", "Click each corner, double-click to finish"), ("count", "Count", "t:count", "Click each item, press Enter to finish"), None, ("compare", "Compare", "compare", "Show what changed between two versions"), ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
     "Edit": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Type new words into the page"), ("replace", "Replace", "replace", "Find and replace words everywhere (Ctrl+H)"), ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("image", "Add picture", "addpic", ""), ("object", "Edit pictures", "t:object", "Replace, save or delete a picture in the page"), None, ("link", "Link", "t:linkbox", "Drag a box, then choose where it goes"), ("bookmark", "Bookmark", "addmark", "Add a bookmark to this page (Ctrl+B)"), ("attach", "Attach file", "attach", "")],
     "Pages": [T["blank"], ("insert", "Insert file", "insfile", "Add pages from another file or a picture"), ("extract", "Extract", "extract", "Save pages as a new file"), ("split", "Split", "split", "Cut the file into several files"), ("replace", "Replace", "reppages", "Swap a page for one from another file"), ("copy", "Duplicate", "duplicate", ""), ("pages", "Move", "movepages", "Or drag pages in the Pages panel"), ("reverse", "Reverse", "reverse", "Turn the page order around"), ("trash", "Delete", "delpages", ""), None, ("rotL", "Rotate left", "rotL", ""), ("rotR", "Rotate right", "rotR", ""), ("crop", "Crop", "m:crop", ""), None, ("header", "Header", "header", "Header and footer"), ("bates", "Bates", "bates", "Number every page in order"), ("water", "Watermark", "watermark", ""), ("back", "Background", "background", ""), ("flatten", "Flatten", "flatten", "Make markups and fields part of the page")],
@@ -38,7 +38,7 @@ TOOLS = {
 }
 RAILC, RAILON = ("icon", "accent"), ("accent", "accent")
 KEYS = {"V": "select", "H": "hand", "Z": "zoombox", "E": "edit", "U": "highlight", "C": "cloud", "Q": "callout", "N": "note", "T": "text", "R": "rect", "O": "ellipse", "L": "line", "A": "arrow", "P": "pen", "M": "length"}
-HINT = {"cad:line": "Click the start, then the end. Or type a length such as 12' 6\" and press Enter.", "cad:poly": "Click each corner, or type each length. Press Enter to finish.", "cad:rect": "Click two corners, or type a size such as 10' x 8'.", "cad:circle": "Click the center, then the edge. Or type how wide it is.", "cad:arc": "Click the start, the end, then a point it passes through.", "cad:duct": "Click along the middle of the duct. Press Enter to finish.", "cad:angle": "Click one leg, the corner, then the other leg.", "edit": "Click any words to change them. The old words are removed from the file.", "polyline": "Click each point. Double-click or press Enter to finish.", "polygon": "Click each corner. Double-click or press Enter to finish.", "polycloud": "Click each corner. Double-click or press Enter to finish.", "perimeter": "Click each corner. Double-click or press Enter to finish.", "area": "Click each corner. Double-click or press Enter to finish.", "count": "Click each item. Press Enter when done.", "callout": "Press on the thing you are pointing at, then drag to where the words go.", "redact": "Drag over words or areas to mark them, then press Apply on the Protect tab.", "fields": "Drag fields to move them. Double-click one to change it. Press Delete to remove it.", "object": "Click a picture to replace, save or delete it.", "crop": "Drag a box around the part to keep.", "linkbox": "Drag a box where the link should be.", "snap": "Drag a box to copy that part as a picture.", "text": "Click or drag where the words should go.", "addtext": "Click where the words should start.", "picture": "Click where the picture should go.", "ink": "Click where the signature should go.", "stamp": "Click where the stamp should go.", "date": "Click where the date should go.", "eraser": "Drag over pencil lines to remove them."}
+HINT = {"cloudcall": "Drag a cloud around the spot, then type the words.", "cloudref": "Drag a cloud around the spot, then type a note number, 1 to 99.", "cad:line": "Click the start, then the end. Or type a length such as 12' 6\" and press Enter.", "cad:poly": "Click each corner, or type each length. Press Enter to finish.", "cad:rect": "Click two corners, or type a size such as 10' x 8'.", "cad:circle": "Click the center, then the edge. Or type how wide it is.", "cad:arc": "Click the start, the end, then a point it passes through.", "cad:duct": "Click along the middle of the duct. Press Enter to finish.", "cad:angle": "Click one leg, the corner, then the other leg.", "edit": "Click any words to change them. The old words are removed from the file.", "polyline": "Click each point. Double-click or press Enter to finish.", "polygon": "Click each corner. Double-click or press Enter to finish.", "polycloud": "Click each corner. Double-click or press Enter to finish.", "perimeter": "Click each corner. Double-click or press Enter to finish.", "area": "Click each corner. Double-click or press Enter to finish.", "count": "Click each item. Press Enter when done.", "callout": "Press on the thing you are pointing at, then drag to where the words go.", "redact": "Drag over words or areas to mark them, then press Apply on the Protect tab.", "fields": "Drag fields to move them. Double-click one to change it. Press Delete to remove it.", "object": "Click a picture to replace, save or delete it.", "crop": "Drag a box around the part to keep.", "linkbox": "Drag a box where the link should be.", "snap": "Drag a box to copy that part as a picture.", "text": "Click or drag where the words should go.", "addtext": "Click where the words should start.", "picture": "Click where the picture should go.", "ink": "Click where the signature should go.", "stamp": "Click where the stamp should go.", "date": "Click where the date should go.", "eraser": "Drag over pencil lines to remove them."}
 
 
 def ranges(s, n):
@@ -178,6 +178,8 @@ class Window(QMainWindow):
         self.fillb = QCheckBox("Fill"); self.fillb.setFocusPolicy(Qt.NoFocus); self.fillb.clicked.connect(lambda v: self.set_opt("fill", v)); h.addSpacing(6); h.addWidget(self.fillb); self.stay = QCheckBox("Keep tool on"); self.stay.setToolTip("Stay on this tool after each markup"); self.stay.setChecked(self.cfg["stay"]); self.stay.setFocusPolicy(Qt.NoFocus); self.stay.clicked.connect(lambda v: self.cfg.update(stay=v)); h.addWidget(self.stay)
         self.snapb, self.gridb = QCheckBox("Snap"), QCheckBox("Grid")
         for b, k, tip, d in ((self.snapb, "snap", "Lock onto corners and lines, and keep sizes even. Hold Alt to skip it.", True), (self.gridb, "grid", "Show a grid drawn to scale", False)): b.setToolTip(tip); b.setChecked(self.cfg.get(k, d)); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda v, k=k: (self.cfg.update({k: v}), self.view and self.view.viewport().update())); self.opts2.row.addWidget(b)
+        def act(text, tip, f, ic): b = QToolButton(); b.setText(text); self.dye(lambda: b.setIcon(icon(ic, 18))); b.setIconSize(QSize(18, 18)); b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon); b.setToolTip(tip); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=0: f()); self.opts2.row.addWidget(b); return b
+        self.wcall = act("Add callout", "A text box with an arrow to this cloud", lambda: self.on_cloud("add_callout"), "callout"); self.wref = act("Add note number", "A numbered hexagon, explained in the notes box", lambda: self.on_cloud("add_ref"), "ref"); self.wnote = act("Write note", "Type the explanation in the notes box", self.go_note, "notes")
         self.opts2.row.addWidget(self.hint); self.opts2.hide()
     def head(self, title, *acts):
         w = QWidget(objectName="pbar"); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 6, 0); h.setSpacing(0); l = QLabel(title, objectName="title"); h.addWidget(l, 1)
@@ -301,28 +303,36 @@ class Window(QMainWindow):
     # ------------------------------------------------------------ colour, line and text options
     def opt_target(self):
         v = self.view; ms = [m for m in v.marks(v.sel_page) if m["xref"] in v.sel and m["type"] != "other"] if v.sel else []; return ms, (("cad" if ms[0].get("cad") else ms[0]["type"]) if ms else v.tool)
+    def on_cloud(self, what):
+        ms, _ = self.opt_target(); v = self.view
+        if len(ms) == 1: getattr(v, what)(v.sel_page, ms[0])
+    def go_note(self):
+        ms, _ = self.opt_target()
+        if ms and ms[0]["type"] == "ref": self.view.write_note(self.view.sel_page, ms[0]["text"])
     def duct_width(self): return G.parse_len(self.wide.text()) or 24
     def set_duct(self):
         t = self.wide.text().strip(); t += '"' if re.fullmatch(r"[\d.]+", t) else ""
         if not G.parse_len(t): self.say('Type a width such as 24" or 2\' 6".'); t = self.cfg.get("duct", '24"')
         self.wide.setText(t); self.cfg["duct"] = t; ms, _ = self.opt_target(); ms = [m for m in ms if m["type"] == "duct"] if self.view else []
-        if ms and abs(ms[0]["gap"]-self.duct_width()/self.view.inch(self.view.sel_page)) > .01:
-            old = copy.deepcopy(ms); [m.update(gap=self.duct_width()/self.view.inch(self.view.sel_page)) for m in ms]; self.view.sel = self.pdf.set_marks(self.view.sel_page, ms, old)
+        w = self.duct_width(); g = G.gap_for(w, self.pdf.scales.get(self.view.sel_page)) if ms else 0
+        if ms and abs(ms[0]["gap"]-g) > .01:
+            old = copy.deepcopy(ms); [m.update(gap=g, real=w) for m in ms]; self.view.sel = self.pdf.set_marks(self.view.sel_page, ms, old)
         self.view and self.view.setFocus()
     def sync_opts(self):
-        ms, t = self.opt_target(); kinds = set(NAMES)-{"stamp", "ink", "picture", "redact"}; cad = SAME.get(t) == "cad" or t == "cad"; what = ms[0]["type"] if ms else t; show = t in kinds or cad or t in ("addtext", "date"); hint = "" if ms else HINT.get(t, "")
+        ms, t = self.opt_target(); kinds = set(NAMES)-{"stamp", "ink", "picture", "redact"}; cad = SAME.get(t) == "cad" or t == "cad"; what = ms[0]["type"] if ms else t; hint = "" if ms else HINT.get(t, ""); tool = t; t, what = ("cloud", "cloud") if t in ("cloudcall", "cloudref") else (t, what); show = t in kinds or cad or t in ("addtext", "date")
         s = dict(self.style(t))
         if ms: a = ms[0]; k = a.get("k", 1); s.update({q: a[q] for q in ("color", "op", "width", "size") if q in a}); s.update(fill=a.get("fill"), dash=a.get("dash"), dim=a.get("dim", "on"), size=s["size"]/k)
         for b in self.cols+[self.cust]: b.setVisible(show)
         for b in self.cols: b.setChecked(b.color == s["color"])
-        for key, (w, sp) in self.o.items(): use = show and {"width": cad or t in ("pen", "line", "arrow", "rect", "ellipse", "cloud", "polycloud", "polyline", "polygon", "callout", "length", "perimeter", "area"), "size": cad or t in ("text", "callout", "addtext", "date", "length", "area", "perimeter"), "op": not cad and t not in ("addtext", "note", "count")}[key]; w.setVisible(use); sp.blockSignals(True); sp.setValue(round(s[key]*(100 if key == "op" else 2 if key == "width" else 1))); sp.blockSignals(False)
+        for key, (w, sp) in self.o.items(): use = show and {"width": cad or t in ("pen", "line", "arrow", "rect", "ellipse", "cloud", "polycloud", "polyline", "polygon", "callout", "length", "perimeter", "area"), "size": cad or t in ("text", "callout", "addtext", "date", "length", "area", "perimeter", "notes"), "op": not cad and t not in ("addtext", "note", "count", "ref", "notes", "scalebox")}[key]; w.setVisible(use); sp.blockSignals(True); sp.setValue(round(s[key]*(100 if key == "op" else 2 if key == "width" else 1))); sp.blockSignals(False)
         self.fillb.setVisible(show and what in ("rect", "ellipse", "cloud", "polycloud", "polygon", "duct", "cad:rect", "cad:circle", "cad:duct", "cad:poly")); self.fillb.setChecked(bool(s.get("fill"))); self.stay.setVisible(show and not ms and not cad)
         self.dash.setVisible(show and (cad or t in ("line", "rect", "ellipse", "polyline", "polygon"))); self.dash.setCurrentIndex(max(0, self.dash.findData(s.get("dash")))); self.dimb.setVisible(show and (cad and what not in ("angle", "cad:angle") or t == "length")); self.dimb.setCurrentIndex(self.dimb.findData(s.get("dim", "above"))); self.wideb.setVisible(what in ("cad:duct", "duct")); self.snapb.setVisible(show and not ms and (cad or t in ("length", "perimeter", "area"))); self.gridb.setVisible(not self.snapb.isHidden())
-        if what == "duct": self.wide.setText(G.fmt_size(ms[0]["gap"], ms[0].get("scale")))
+        if what == "duct": self.wide.setText(G.wide(ms[0]))
         elif what == "cad:duct": self.wide.setText(self.cfg.get("duct", '24"'))
-        self.hint.setText("" if cad else hint); self.hint.setVisible(bool(hint) and not cad); self.opts.setVisible(show); self.opts2.setVisible(any(not w.isHidden() for w in (self.hint, self.dash, self.dimb, self.wideb, self.snapb))); self.put_floats()
-        if cad and hint and self.hinted != t: self.say(hint, 6000)
-        self.hinted = t
+        one = len(ms) == 1; self.wcall.setVisible(one and what in ("cloud", "polycloud")); self.wref.setVisible(one and what in ("cloud", "polycloud")); self.wnote.setVisible(one and what == "ref")
+        self.hint.setText("" if cad else hint); self.hint.setVisible(bool(hint) and not cad); self.opts.setVisible(show); self.opts2.setVisible(any(not w.isHidden() for w in (self.hint, self.dash, self.dimb, self.wideb, self.snapb, self.wcall, self.wref, self.wnote))); self.put_floats()
+        if cad and hint and self.hinted != tool: self.say(hint, 6000)
+        self.hinted = tool
     def any_color(self):
         from PySide6.QtWidgets import QColorDialog
         c = QColorDialog.getColor(QColor(self.style(self.opt_target()[1])["color"]), self, "Choose a color"); c.isValid() and self.set_opt("color", c.name())
@@ -336,7 +346,7 @@ class Window(QMainWindow):
             old = copy.deepcopy(ms)
             for a in ms:
                 if key == "fill": a.pop("fill", None); v and a.update(fill=v)
-                elif key == "size" and "size" in a: a["size"] = v*a.get("k", 1); a["type"] in ("text", "callout") and G.grow(a)
+                elif key == "size" and "size" in a: a["size"] = v*a.get("k", 1); a["type"] in ("text", "callout") and G.grow(a); a["type"] == "notes" and G.fit_notes(a)
                 elif key == "dash": a.pop("dash", None); v and a.update(dash=v)
                 elif key == "dim": a["dim"] = v
                 elif key == "width" and "width" in a: a["width"] = v*max(1, a.get("k", 1)*.8)
@@ -348,7 +358,7 @@ class Window(QMainWindow):
 
     # ------------------------------------------------------------ opening, saving, closing
     def add_doc(self, pdf):
-        d = Doc(self, pdf); v = d.view; pdf.on_change = lambda d=d: self.changed(d); v.page_changed.connect(lambda n, d=d: self.doc is d and self.page_moved()); v.zoom_changed.connect(lambda d=d: self.doc is d and self.zoom_label()); v.picked.connect(lambda d=d: self.doc is d and self.sync()); v.tool_done.connect(lambda: self.run("t:select")); v.asked.connect(self.asked); v.note.connect(self.say); self.body.addWidget(d); i = self.bar.addTab(pdf.name.replace("&", "&&")); c = self.flat("close", "Close", lambda d=d: self.close_doc(self.body.indexOf(d)), size=15); c.setParent(self.bar); self.bar.setTabButton(i, QTabBar.RightSide, c); self.bar.setCurrentIndex(i); self.show_doc(i)
+        d = Doc(self, pdf); v = d.view; pdf.author = self.author(); pdf.on_change = lambda d=d: self.changed(d); v.page_changed.connect(lambda n, d=d: self.doc is d and self.page_moved()); v.zoom_changed.connect(lambda d=d: self.doc is d and self.zoom_label()); v.picked.connect(lambda d=d: self.doc is d and self.sync()); v.tool_done.connect(lambda: self.run("t:select")); v.asked.connect(self.asked); v.note.connect(self.say); self.body.addWidget(d); i = self.bar.addTab(pdf.name.replace("&", "&&")); c = self.flat("close", "Close", lambda d=d: self.close_doc(self.body.indexOf(d)), size=15); c.setParent(self.bar); self.bar.setTabButton(i, QTabBar.RightSide, c); self.bar.setCurrentIndex(i); self.show_doc(i)
         k = self.cfg.get("panel", "pages"); k in self.pi and self.show_panel(k); v.setFocus(); QTimer.singleShot(0, lambda: v.set_fit(v.fit or "width")); return d
     def changed(self, d):
         d.view.refresh(); d.sigs = None
@@ -573,13 +583,13 @@ class Window(QMainWindow):
         elif t in ("rect", "ellipse"): F = [("w", "Width", "text", L(a["box"][2])), ("h", "Height", "text", L(a["box"][3]))]
         else: F = []
         if t == "ellipse" and abs(a["box"][2]-a["box"][3]) < .05: F = [("w", "Across", "text", L(a["box"][2]))]
-        if t == "duct": F.append(("g", "Duct width", "text", G.fmt_size(a["gap"], sc)))
+        if t == "duct": F.append(("g", "Duct width", "text", G.wide(a)))
         r = form(self, NAMES[t], F+[("c", "Comment", "long", a.get("note"))], "Save", "" if F else "Size: "+G.measured(a), check=lambda r: next(("Type a size such as 12' 6\"." for k in "lwhg" if k in r and not ok(r[k])), None))
         if not r: return
         if r.get("l") not in (None, F[0][3]): p, q = b["pts"]; d = G.dist(p, q); e = ok(r["l"]); b["pts"][1] = (p[0]+(q[0]-p[0])/d*e, p[1]+(q[1]-p[1])/d*e)
         if "w" in r and "h" in r: b["box"] = b["box"][:2]+[ok(r["w"]) if r["w"] != F[0][3] else a["box"][2], ok(r["h"]) if r["h"] != F[1][3] else a["box"][3]]
         elif "w" in r and r["w"] != F[0][3]: x, y, w, h = b["box"]; e = ok(r["w"]); b["box"] = [x+(w-e)/2, y+(h-e)/2, e, e]
-        if "g" in r and r["g"] != F[-1][3]: b["gap"] = ok(r["g"])
+        if "g" in r and r["g"] != F[-1][3]: b["real"] = (G.parse_sizes(r["g"], {"k": 1, "sys": (sc or {}).get("sys", "ft")}) or [24])[0]; b["gap"] = G.gap_for(b["real"], sc)
         b["note"] = r["c"].strip()
         if b != {**a, "note": a.get("note") or ""}: v.sel = self.pdf.set_marks(n, [b], [a])
     def c_offset(self):
@@ -610,21 +620,22 @@ class Window(QMainWindow):
         if r: L = G.parse_len(r["d"]); self.put_scale({"k": L/pt, "sys": "m" if re.search(r"\dm|m$", r["d"].replace(" ", "")) else "ft", "name": "set by hand"}, n, r["a"])
         self.run("t:select")
     def put_scale(self, sc, n, every):
-        with self.pdf.change("Set scale"):
-            for p in range(len(self.pdf)) if every else [n]:
-                if sc: self.pdf.scales[p] = sc
-                else: self.pdf.scales.pop(p, None)
-                for a in self.pdf.marks(p):
-                    if G.scaled(a): self.pdf._drop(p, a["xref"]); self.pdf._write_mark(p, a)
+        self.busy(lambda: self.pdf.set_scale(sc, range(len(self.pdf)) if every else [n]))
+        if sc: self.say("Scale set. The scale box can be dragged anywhere."+(" Every page has one." if every and len(self.pdf) > 1 else ""))
+    def a_rescale(self, n): self.view.cur = n; self.c_scale()
     def a_menu(self, o):
         h, at = o; n = h[0]; v = self.view; a = v.mark_at(h); m = rounded(QMenu(self)); add = lambda ic, t, f: m.addAction(icon(ic), t).triggered.connect(lambda _=0: f())
         if v.tool == "fields" and v.fsel: f = next(f for f in v.fields(n) if f["xref"] == v.fsel[1]); add("edit", "Change this field", lambda: self.a_fieldprops((n, f))); add("trash", "Delete field", v.delete_picked)
         elif a:
             if a["type"] in ("text", "callout"): add("edit", "Edit words", lambda: v.edit_mark(n, copy.deepcopy(a), False))
+            if a["type"] in ("cloud", "polycloud"): add("callout", "Add callout", lambda: v.add_callout(n, a)); add("ref", "Add note number", lambda: v.add_ref(n, a))
+            if a["type"] == "ref": add("edit", "Change number", lambda: v.edit_ref(n, copy.deepcopy(a))); add("notes", "Write note", lambda: v.write_note(n, a["text"]))
+            if a["type"] == "notes": add("edit", "Edit title", lambda: v.edit_notes(n, a, None))
+            if a["type"] == "scalebox": add("scale", "Change scale", lambda: self.a_rescale(n))
             if a.get("cad") or a["type"] == "length":
                 add("length", "Exact size", lambda: self.a_size((n, a)))
                 if a["type"] not in ("length", "arc", "angle"): add("offset", "Offset", self.c_offset)
-            if a["type"] != "other": add("rotR", "Turn a quarter", lambda: self.flip("turn"))
+            if a["type"] not in ("other", "ref", "scalebox", "notes"): add("rotR", "Turn a quarter", lambda: self.flip("turn"))
             if "pts" in a or a["type"] in ("rect", "ellipse"): add("reverse", "Flip left to right", lambda: self.flip("h")); add("reverse", "Flip top to bottom", lambda: self.flip("v"))
             add("note", "Comment", lambda: self.comment(n, a)); add("copy", "Copy", self.c_copy); add("trash", "Delete", v.delete_picked)
         else:
@@ -645,12 +656,15 @@ class Window(QMainWindow):
     def c_redo(self): self.pdf.redo()
     def c_copy(self):
         v = self.view
-        if v.sel: self.cfg["clip"] = [{k: q for k, q in m.items() if k not in ("xref", "id")} for m in copy.deepcopy(v.marks(v.sel_page)) if m["xref"] in v.sel and m["type"] not in ("other", "picture")]; self.say("Copied." if self.cfg["clip"] else "This item can't be copied.")
+        if v.sel: self.cfg["clip"] = [{k: q for k, q in m.items() if k != "xref"} for m in copy.deepcopy(v.marks(v.sel_page)) if m["xref"] in v.sel and m["type"] not in ("other", "picture", "scalebox")]; self.say("Copied." if self.cfg["clip"] else "This item can't be copied.")
         elif v.textsel: QApplication.clipboard().setText(v.sel_text()); self.say("Copied.")
     def c_paste(self): self.cfg.get("clip") and self.paste_at(self.view.cur)
     def paste_at(self, n, x=None, y=None):
         C = copy.deepcopy(self.cfg["clip"]); b = G.bbox([c for a in C for c in G.corners(G.bounds(a))]); w, h = self.pdf.size(n); dx, dy = (x-b[0], y-b[1]) if x is not None else (12, 12); dx = min(max(-b[0], dx), w-b[0]-b[2]) if b[2] < w else 0; dy = min(max(-b[1], dy), h-b[1]-b[3]) if b[3] < h else 0
-        for a in C: G.transform(a, (1, 0, 0, 1, dx, dy))
+        if any(m["type"] == "notes" for m in self.view.marks(n)): C = [a for a in C if a["type"] != "notes"]
+        if not C: self.say("This page has a notes box already."); return
+        new = {a["id"]: uuid.uuid4().hex[:12] for a in C if a.get("id")}
+        for a in C: G.transform(a, (1, 0, 0, 1, dx, dy)); a["id"] = new.get(a.get("id")) or uuid.uuid4().hex[:12]; a.get("cloud") and a.update(cloud=new.get(a["cloud"]))
         xs = self.pdf.add_marks([(n, a) for a in C]); self.cfg["clip"] = C; self.view.set_tool("select"); self.view.pick(xs, n)
     def c_all(self):
         v = self.view
@@ -781,7 +795,7 @@ class Window(QMainWindow):
         at = self.mlist.verticalScrollBar().value(); self.mlist.clear(); f = self.mfilter.text().lower(); last = -1
         for n in range(len(self.pdf)):
             for a in self.view.marks(n):
-                if a.get("cad") and not a.get("note"): continue  # drawing, not a comment
+                if (a.get("cad") or a["type"] == "scalebox") and not a.get("note"): continue  # drawing, not a comment
                 ty = a["type"]; name = a.get("kind") if ty == "other" else NAMES.get(ty, ty); body = " ".join(x for x in (a.get("text") or G.measured(a), a.get("note")) if x)[:400]; when = (a.get("at_time") or "")[:16]
                 try: t = datetime.datetime.fromisoformat(when); when = f"{t:%b} {t.day}{f', {t.year}' if t.year != datetime.date.today().year else ''}, {t.hour%12 or 12}:{t:%M %p}"
                 except ValueError: when = when.replace("T", " ")
@@ -886,7 +900,7 @@ class Window(QMainWindow):
         if not f: return
         o = io.StringIO(); w = csv.writer(o); w.writerow(["Page", "Type", "Text", "Comment", "Measured", "Author", "Date"]); safe = lambda s: "'"+s if s[:1] in "=+-@" and s else s
         for n in range(len(self.pdf)):
-            for a in self.view.marks(n): w.writerow([n+1, a.get("kind") or NAMES.get(a["type"], a["type"]), safe(a.get("text") or ""), safe(a.get("note") or ""), G.measured(a), safe(a.get("author") or ""), (a.get("at_time") or "").replace("T", " ")])
+            for a in [m for m in self.view.marks(n) if m["type"] != "scalebox"]: w.writerow([n+1, a.get("kind") or NAMES.get(a["type"], a["type"]), safe(a.get("text") or ""), safe(a.get("note") or ""), G.measured(a), safe(a.get("author") or ""), (a.get("at_time") or "").replace("T", " ")])
         write_file(f, o.getvalue().encode("utf-8-sig")); self.say("List saved. It opens in Excel.")
     def c_compare(self):
         if self.doc: new = QFileDialog.getOpenFileName(self, "Choose the older version to compare with", self.folder(), PDFS)[0]; pair = (new, None)

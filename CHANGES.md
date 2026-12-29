@@ -1,5 +1,13 @@
 # What's new
 
+## 1.3.0
+
+- Clouds can have a callout: draw the cloud, type the text, and drag the text box anywhere. Its arrow stays on the cloud.
+- Clouds can have a note number instead: a hexagon with 1 or 2 digits that you can move near the cloud.
+- Each sheet with note numbers gets a "NOTES:" box, top right, with one line for each different number. Move it, retitle it and type the explanations in it.
+- Setting a scale redraws the width of every duct on that sheet to scale. Drawn lengths stay as they are and their sizes are updated.
+- Setting a scale adds a scale box, bottom right, with a bar and a true ruler for measuring by hand. Each sheet has its own.
+
 ## 1.2.2
 
 - Searching now finds phrases in text you edited on a page. Before, some could be missed.

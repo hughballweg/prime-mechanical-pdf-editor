@@ -33,8 +33,8 @@ S['oo']=[ROOT+'/app/sample.pdf']; w.run('formsheet'); ok('sheet',os.path.exists(
 n0=len(w.pdf.fields(1)); a=w.pdf.detect_fields(1); print('detect on sample',len(a),[x['name'] for x in a][:5])
 f=[f for f in w.pdf.fields(1) if f['name']=='trade'][0]; answer({'name':'trade2','choices':'A\nB'}); w.a_fieldprops((1,f)); ok('fieldprops',any(x['name']=='trade2' and x['choices']==['A','B'] for x in w.pdf.fields(1)))
 # sign
-s=['ink',[[(0,.5),(.3,.1),(.6,.9),(1,.4)]],3]; w.cfg['signs']['sign']=s; w.arm_sign('sign'); click(1,190,655) if False else None; w.view.go(1); wait(80); click(1,150,500); ok('sign',w.pdf.marks(1)[-1]['type']=='ink'); im=D.png(D.text_picture('Test','Arial')); w.arm('ink',{'sig':['picture',im.hex()],'h':40}); click(1,400,500); ok('picsign',len(w.pdf.marks(1))==2)
-S['o']=ROOT+'/app/prime.png'; w.run('addpic'); click(1,400,300); ok('addpic',len(w.pdf.marks(1))==3); shot('signed')
+s=['ink',[[(0,.5),(.3,.1),(.6,.9),(1,.4)]],3]; w.cfg['signs']['sign']=s; w.arm_sign('sign'); click(1,190,655) if False else None; w.view.go(1); wait(80); click(1,150,500); ok('sign',w.pdf.marks(1)[-1]['type']=='ink'); im=D.png(D.text_picture('Test','Arial')); w.arm('ink',{'sig':['picture',im.hex()],'h':40}); click(1,400,500); mine=lambda: [m for m in w.pdf.marks(1) if m['type']!='scalebox']; ok('picsign',len(mine())==2)
+S['o']=ROOT+'/app/prime.png'; w.run('addpic'); click(1,400,300); ok('addpic',len(mine())==3); shot('signed')
 # redact
 answer({'t':'BREAK ROOM'}); w.run('redactfind'); w.run('redactgo'); ok('redact','BREAK ROOM' not in w.pdf.doc[0].get_text())
 S['f']='work.pdf'; w.run('saveas'); ok('save',os.path.exists(O+'work.pdf') and not w.pdf.dirty and w.pdf.path==O+'work.pdf'); b=open(O+'work.pdf','rb').read(); w.pdf.dirty=True; w.run('save'); ok('same bytes',open(O+'work.pdf','rb').read()==b)

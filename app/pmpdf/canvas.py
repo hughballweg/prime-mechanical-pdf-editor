@@ -1,5 +1,5 @@
 """The page view: drawing pages, picking and moving things, the drawing tools, typing into fields and into page text."""
-import copy, math, time
+import copy, math, re, time, uuid
 import fitz
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
@@ -8,7 +8,8 @@ from . import geom as G, snap, spell, theme
 
 GAP, PADV, TILE, UNIT = 18, 24, 512, 96/72
 TOP, BOTTOM = 62, 78  # room for the bars that float over the page
-DRAG = {"rect", "ellipse", "cloud", "text", "callout", "line", "arrow", "pen", "redact", "crop", "linkbox", "snap", "zoombox", "check", "cross", "dot", "eraser", "addtext"} | {f"f:{k}" for k in ("text", "check", "radio", "combo", "list", "button", "date", "sign")}
+CLOUDY = ("cloud", "cloudcall", "cloudref")
+DRAG = {"rect", "ellipse", "cloud", "cloudcall", "cloudref", "text", "callout", "line", "arrow", "pen", "redact", "crop", "linkbox", "snap", "zoombox", "check", "cross", "dot", "eraser", "addtext"} | {f"f:{k}" for k in ("text", "check", "radio", "combo", "list", "button", "date", "sign")}
 CLICKS = {"polyline", "polygon", "polycloud", "perimeter", "area", "count"}
 # tools that draw to scale: what they make, and how many points they take (0 = as many as you like)
 CAD = {"length": ("length", 2), "cad:line": ("line", 2), "cad:poly": ("polyline", 0), "cad:rect": ("rect", 2), "cad:circle": ("ellipse", 2), "cad:arc": ("arc", 3), "cad:duct": ("duct", 0), "cad:angle": ("angle", 3)}
@@ -25,7 +26,8 @@ class Editor(QPlainTextEdit):
         self.over = True; t = self.toPlainText(); self.hide(); self.deleteLater(); self.done(t if keep else None)
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape: self.finish(False)
-        elif e.key() in (Qt.Key_Return, Qt.Key_Enter) and (e.modifiers() & Qt.ControlModifier or getattr(self, "one", False)): self.finish()
+        elif e.key() in (Qt.Key_Return, Qt.Key_Enter) and (e.modifiers() & Qt.ControlModifier or getattr(self, "one", False) and not e.modifiers() & Qt.ShiftModifier): self.finish()
+        elif e.key() == Qt.Key_Tab and getattr(self, "next", None): go = self.next; self.finish(); QTimer.singleShot(0, go)
         else: super().keyPressEvent(e)
     def focusOutEvent(self, e):
         super().focusOutEvent(e)
@@ -175,6 +177,7 @@ class View(QAbstractScrollArea):
             if f: b = self.drag["box"] if self.drag and self.drag.get("what") == "field" else f["box"]; self.frame(q, self.to_view(n, b), True)
         if self.sel and self.sel_page == n:
             moving = self.drag and self.drag.get("what") in ("move", "size", "point")
+            for a in self.drag.get("also", ()) if moving else (): art(a, .75)
             for a in self.drag["new"] if moving else [x for x in self.marks(n) if x["xref"] in self.sel]:
                 if moving and a["type"] != "other": art(a, .75)
                 b = self.to_view(n, G.bounds(a)); P = a.get("pts")
@@ -182,7 +185,7 @@ class View(QAbstractScrollArea):
                     for p in P: self.knob(q, r.topLeft()+QPointF(p[0]*s, p[1]*s))
                 else:
                     self.frame(q, b if a.get("tip") is None else self.to_view(n, a["box"]), len(self.sel) == 1 and self.sizable(a))
-                    if a.get("tip") and len(self.sel) == 1: self.knob(q, r.topLeft()+QPointF(a["tip"][0]*s, a["tip"][1]*s))
+                    if a.get("tip") and not a.get("cloud") and len(self.sel) == 1: self.knob(q, r.topLeft()+QPointF(a["tip"][0]*s, a["tip"][1]*s))
         dr = self.drag
         if dr and dr.get("page") == n and dr.get("mark"): art(dr["mark"])
         if dr and dr.get("page") == n and dr.get("band"): q.setPen(QPen(SEL, 1.3, Qt.DashLine)); q.setBrush(theme.clear(26)); q.drawRect(self.to_view(n, dr["band"])); q.setBrush(Qt.NoBrush)
@@ -200,7 +203,7 @@ class View(QAbstractScrollArea):
     @staticmethod
     def knobs(b): c = b.center(); return [b.topLeft(), QPointF(c.x(), b.top()), b.topRight(), QPointF(b.right(), c.y()), b.bottomRight(), QPointF(c.x(), b.bottom()), b.bottomLeft(), QPointF(b.left(), c.y())]
     @staticmethod
-    def sizable(a): return "box" in a and not (a["type"] == "other" and a.get("kind") == "Note")
+    def sizable(a): return "box" in a and a["type"] not in ("ref", "scalebox") and not (a["type"] == "other" and a.get("kind") == "Note")
 
     def misspelled(self, n):
         """Words printed on the page that are not in the word list: (box, word, index)"""
@@ -222,10 +225,10 @@ class View(QAbstractScrollArea):
         msg = self.pdf.replace_text(n, u, u["text"][:at]+new+u["text"][at+len(old):]); msg and self.note.emit(msg)
 
     # ------------------------------------------------------------ making marks
-    def k(self, n): w, h = self.pdf.size(n); return min(2.6, max(1, min(w, h)/640))
+    def k(self, n): return G.page_k(*self.pdf.size(n))
     def new(self, a, n):
         o = self.app.style("cad" if a.get("cad") else a["type"]); k = self.k(n); a = dict(a); a.setdefault("color", o["color"]); a.setdefault("op", o["op"]); a.setdefault("k", k); a["author"] = self.app.author()
-        if a["type"] not in ("text", "stamp", "check", "cross", "dot", "ink", "note", "count") and "quads" not in a: a.setdefault("width", o["width"]*max(1, k*.8))
+        if a["type"] not in ("text", "stamp", "check", "cross", "dot", "ink", "note", "count", "ref", "notes", "scalebox") and "quads" not in a: a.setdefault("width", o["width"]*max(1, k*.8))
         if o.get("fill") and a["type"] in ("rect", "ellipse", "cloud", "polygon", "polycloud", "duct"): a.setdefault("fill", o["fill"])
         if a["type"] in ("text", "callout"): a.setdefault("size", o["size"]*k); a.setdefault("text", "")
         if o.get("dash") and a["type"] != "length": a.setdefault("dash", o["dash"])
@@ -294,7 +297,7 @@ class View(QAbstractScrollArea):
         t = CAD[self.tool][0]; n = self.cp_page; a = {"type": t, "pts": P} if t == "length" else {"type": t, "pts": P, "cad": 1}
         if t == "rect": a = {"type": t, "box": box2(P[0], P[1]), "cad": 1}
         if t == "ellipse": d = G.dist(P[0], P[1]); a = {"type": t, "box": [P[0][0]-d, P[0][1]-d, 2*d, 2*d], "cad": 1}
-        if t == "duct": a["gap"] = self.app.duct_width()/self.inch(n)
+        if t == "duct": a["real"] = self.app.duct_width(); a["gap"] = G.gap_for(a["real"], self.pdf.scales.get(n))
         if t in ("arc", "angle") and len(P) < 3: a["type"] = "line"
         if t == "polyline" and len(P) > 3 and G.dist(P[0], P[-1]) < .01: a.update(type="polygon", pts=P[:-1])
         return self.new(a, n)
@@ -413,7 +416,7 @@ class View(QAbstractScrollArea):
         a = next((x for x in self.marks(self.sel_page) if x["xref"] == self.sel[0]), None)
         if not a: return None
         r = self.rect(self.sel_page); s = self.z*UNIT
-        if a.get("tip") and near(r.topLeft()+QPointF(a["tip"][0]*s, a["tip"][1]*s)): return ("tip", 0)
+        if a.get("tip") and not a.get("cloud") and near(r.topLeft()+QPointF(a["tip"][0]*s, a["tip"][1]*s)): return ("tip", 0)
         if a.get("pts") and a["type"] != "count":
             for i, c in enumerate(a["pts"]):
                 if near(r.topLeft()+QPointF(c[0]*s, c[1]*s)): return ("pts", i)
@@ -516,6 +519,7 @@ class View(QAbstractScrollArea):
                 d["new"] = copy.deepcopy(d["old"])
                 for a in d["new"]: G.transform(a, (1, 0, 0, 1, dx, dy))
             d["moved"] = math.hypot(dx, dy)*self.z > 2
+            if w == "move": self.follow(n, d)
         elif w in ("size", "field"):
             i = d["knob"]; b = d["o"] if w == "field" else d["old"][0]["box"]; x0, y0, x1, y1 = b[0], b[1], b[0]+b[2], b[1]+b[3]
             if i in (0, 6, 7): x0 = min(x, x1-4)
@@ -527,13 +531,15 @@ class View(QAbstractScrollArea):
                 a = copy.deepcopy(d["old"][0])
                 if a["type"] in ("stamp", "ink", "picture", "check", "cross", "dot") and i % 2 == 0 and not e.modifiers() & Qt.ShiftModifier: f = max(nb[2]/b[2], nb[3]/b[3]); nb = [x1-b[2]*f if i in (0, 6) else x0, y1-b[3]*f if i in (0, 2) else y0, b[2]*f, b[3]*f]
                 a["box"] = nb; d["new"] = [a]
+                if a["type"] == "notes": G.fit_notes(a)
+                self.follow(n, d)
             else: d["box"] = nb
             d["moved"] = True
         elif w == "point":
             a = copy.deepcopy(d["old"][0]); kind, i = d["knob"]
             if kind == "tip": a["tip"] = (x, y)
             else: o = a["pts"][i-1 if i else min(1, len(a["pts"])-1)]; a["pts"][i] = self.snap(o, (x, y))
-            d["new"] = [a]; d["moved"] = True
+            d["new"] = [a]; d["moved"] = True; self.follow(n, d)
         elif w == "band": d["band"] = box2(d["from"], (x, y))
         elif w == "draw":
             t = self.tool; d["to"] = (x, y); f = d["from"]
@@ -543,12 +549,19 @@ class View(QAbstractScrollArea):
             elif t == "eraser": self.erase(n, (x, y))
             elif t in ("line", "arrow"): d["mark"] = self.new({"type": t, "pts": [f, self.snap(f, (x, y))]}, n)
             elif t == "callout": d["mark"] = self.new({"type": "arrow", "pts": [(x, y), f]}, n)
-            elif t in ("rect", "ellipse", "cloud"):
+            elif t in ("rect", "ellipse") or t in CLOUDY:
                 b = box2(f, (x, y))
                 if e.modifiers() & Qt.ShiftModifier: m = max(b[2], b[3]); b = [f[0] if x >= f[0] else f[0]-m, f[1] if y >= f[1] else f[1]-m, m, m]
-                d["mark"] = self.new({"type": t, "box": b}, n)
+                d["mark"] = self.new({"type": "cloud" if t in CLOUDY else t, "box": b}, n)
             else: d["band"] = box2(f, (x, y))
         self.viewport().update()
+    def follow(self, n, d):
+        """While something is dragged: callout arrows and note numbers keep up with their clouds."""
+        now = {a.get("id"): a for a in d["new"] if a.get("id")}
+        if not any(a["type"] in ("cloud", "polycloud") or a.get("cloud") for a in d["new"]): return
+        F = G.follow([now.get(a.get("id"), a) for a in self.marks(n)], {a["id"]: a for a in d["old"] if a.get("id")}, now); d["also"] = [b for b in F if b.get("id") not in now]
+        for b in F:
+            if b.get("id") in now: now[b["id"]].update(b)
     def edge(self, p):
         r = self.viewport().rect(); v, h = self.verticalScrollBar(), self.horizontalScrollBar()
         if p.y() < 12: v.setValue(v.value()-14)
@@ -605,8 +618,10 @@ class View(QAbstractScrollArea):
         if t == "zoombox":
             if small: self.set_zoom(self.z*(.7 if QApplication.keyboardModifiers() & Qt.AltModifier else 1.4), self.mouse); return
             v = self.viewport(); self.fit = None; self.z = min(32, v.width()/b[2]/UNIT, v.height()/b[3]/UNIT)*.96; self.layout_pages(); self.show_box(n, b); self.zoom_changed.emit(); self.done_tool(); return
-        if t in ("line", "arrow", "rect", "ellipse", "cloud"):
+        if t in ("line", "arrow", "rect", "ellipse") or t in CLOUDY:
             if small or not d.get("mark"): return
+            if t in CLOUDY[1:]:
+                a = d["mark"]; a["id"] = uuid.uuid4().hex[:12]; self.pdf.add_mark(n, a); (self.add_callout if t == "cloudcall" else self.add_ref)(n, a); return
             self.add(d["mark"], n); return
         if t in ("check", "cross", "dot"):
             s = 14*k
@@ -651,6 +666,10 @@ class View(QAbstractScrollArea):
         if self.tool == "select":
             a = self.mark_at(h); self.drag = None
             if a and a["type"] in ("text", "callout"): self.edit_mark(h[0], copy.deepcopy(a), False)
+            elif a and a["type"] == "ref": self.pick([a["xref"]], h[0]); self.edit_ref(h[0], copy.deepcopy(a))
+            elif a and a["type"] == "notes":
+                y = G.app(G.inv(G.frame(a)[0]), h[1:])[1]; P = G.notes_plan(a)[0]; self.edit_notes(h[0], a, min(P, key=lambda p: 0 if p[2] <= y <= p[2]+p[4] else min(abs(y-p[2]), abs(y-p[2]-p[4])))[0])
+            elif a and a["type"] == "scalebox": self.asked.emit("rescale", h[0])
             elif a: self.asked.emit("size" if a.get("cad") and a["type"] != "angle" or a["type"] == "length" else "comment", (h[0], a))
             else:
                 w = self.word_at(h)
@@ -714,6 +733,57 @@ class View(QAbstractScrollArea):
             self.viewport().update()
         if a.get("rot"): self.asked.emit("rottext", (n, a, new, done)); return
         self.open_editor(a["text"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#fffef4;color:{a['color']};border:1px solid {theme.C['accent']};font-family:Arial}}", done)
+    def add_callout(self, n, c):
+        """A text box for this cloud, with an arrow that finds the cloud by itself."""
+        k = self.k(n); w, h, g = 170*k, 24*k, 34*k; x, y, cw, ch = G.bounds(c); W, H = self.pdf.size(n); m = 4*k
+        P = [(x+cw+g, y-h-g*.4), (x-w-g, y-h-g*.4), (x+cw+g, y+ch+g*.4), (x-w-g, y+ch+g*.4), (x+cw+g, y+ch/2-h/2), (x-w-g, y+ch/2-h/2), (x+cw/2-w/2, y-h-g), (x+cw/2-w/2, y+ch+g)]
+        p = next((p for p in P if p[0] >= m and p[1] >= m and p[0]+w <= W-m and p[1]+h <= H-m), (min(max(m, x+cw/2-w/2), W-w-m), min(max(m, y+m), H-h-m))); b = [*p, w, h]
+        self.edit_mark(n, self.new({"type": "callout", "box": b, "tip": G.touch(c, b), "cloud": c["id"], "color": c["color"]}, n), True)
+    def add_ref(self, n, c):
+        """A numbered hexagon for this cloud. The number is typed right away."""
+        k = self.k(n); w = 27*k; h = w*.866; x, y, cw, ch = G.bounds(c); W, H = self.pdf.size(n); b = [min(max(2, x+cw+4*k), W-w-2), min(max(2, y-h*.7), H-h-2), w, h]
+        self.edit_ref(n, self.new({"type": "ref", "box": G.near_cloud(c, b), "cloud": c["id"], "color": c["color"], "text": self.pdf.next_number(n)}, n), True)
+    def edit_ref(self, n, a, new=False):
+        def place(ed):
+            s = self.z*UNIT; b = self.to_view(n, a["box"]); f = QFont("Arial"); f.setBold(True); f.setPixelSize(max(9, round(a["box"][3]*.56*s))); dress(ed, f); h = max(b.height(), ed.fontMetrics().height()+4); w = max(b.width(), ed.fontMetrics().horizontalAdvance("00")+12); c = b.center(); ed.setGeometry(int(c.x()-w/2), int(c.y()-h/2), int(w), int(h))
+        def only():
+            t = ed.toPlainText(); d = re.sub(r"\D", "", t)[:2]
+            if d != t: ed.setPlainText(d); ed.moveCursor(ed.textCursor().MoveOperation.End)
+        def done(t):
+            t = str(int(t)) if t and t.isdigit() else ""
+            if t in ("", "0"):
+                if t == "0" or not new and t is not None: self.note.emit("Type a number from 1 to 99.")
+                if new and not self.app.keep_tool(): self.done_tool()
+            elif new:
+                had = any(r["n"] == t for m in self.marks(n) if m["type"] == "notes" for r in m["rows"]); a["text"] = t; self.add(a, n); self.note.emit(f"Note {t} is already in the notes box, so this points to the same line." if had else f"Note {t} was added to the notes box. Press Write note to explain it.")
+            elif t != a["text"]: self.pick([self.pdf.renumber(n, a, t)], n)
+            self.viewport().update()
+        ed = self.open_editor(a["text"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#ffffff;color:{a['color']};border:1.5px solid {theme.C['accent']}}}", done, True); o = ed.document().defaultTextOption(); o.setAlignment(Qt.AlignCenter); ed.document().setDefaultTextOption(o); ed.textChanged.connect(only); return ed
+    def write_note(self, n, num):
+        """Go to the line of this number in the page's notes box and type there."""
+        a = next((m for m in self.marks(n) if m["type"] == "notes"), None)
+        if not a: r = next((m for m in self.marks(n) if m["type"] == "ref" and m["text"] == num), None); r and self.pdf.renumber(n, r, num); a = next((m for m in self.marks(n) if m["type"] == "notes"), None)
+        i = next((i for i, r in enumerate(a["rows"]) if r["n"] == num), None) if a else None
+        if i is None: return
+        if self.z*UNIT*a["size"] < 9: self.fit = None; self.z = min(4, 13/UNIT/a["size"]); self.layout_pages(); self.zoom_changed.emit()
+        self.show_box(n, a["box"]); self.pick([a["xref"]], n); self.edit_notes(n, a, i)
+    def edit_notes(self, n, a, i):
+        """Type in one line of a notes box, or in its title when i is None. Tab goes to the next line."""
+        a = copy.deepcopy(a); big = 1.25 if i is None else 1
+        def spot(): return next(p for p in G.notes_plan(a)[0] if p[0] == i)
+        def place(ed):
+            _, x, y, w, h, _ = spot(); m = G.frame(a)[0]; s = self.z*UNIT; z = a["size"]*big; b = self.to_view(n, G.bbox([G.app(m, p) for p in G.corners((x, y, w, h))])); f = QFont("Arial"); f.setBold(i is None); f.setPixelSize(max(7, round(z*s))); dress(ed, f); ed.document().setDocumentMargin(1); L = max(1, len(G.wrap(ed.toPlainText() or "x", w*.985, z))); hh = max(h*s, L*ed.fontMetrics().lineSpacing()+6); ed.setGeometry(int(b.x())-3, int(b.y())-3, int(w*s if not a.get("rot", 0) % 180 else max(b.width(), 160))+8, int(hh)+4)
+        def done(t):
+            if t is not None:
+                t = t.strip()
+                if i is None: new = {**a, "title": t or "NOTES:"}
+                else: new = {**a, "rows": [{**r, "t": t} if j == i else r for j, r in enumerate(a["rows"])]}
+                if new["title"] != a["title"] or new["rows"] != a["rows"]: self.sel = self.pdf.set_marks(n, [G.fit_notes(new)], [a]); self.sel_page = n; self.picked.emit()
+            self.viewport().update()
+        def more():
+            b = next((m for m in self.marks(n) if m["type"] == "notes"), None); j = 0 if i is None else i+1
+            if b and j < len(b["rows"]): self.edit_notes(n, b, j)
+        ed = self.open_editor(a["title"] if i is None else a["rows"][i]["t"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#fffef4;color:{a['color']};border:1px solid {theme.C['accent']}}}", done, True); ed.next = more; ed.moveCursor(ed.textCursor().MoveOperation.End) if i is not None else None; return ed
     def edit_unit(self, n, u):
         """Edit the words that are already in the page."""
         def place(ed):
