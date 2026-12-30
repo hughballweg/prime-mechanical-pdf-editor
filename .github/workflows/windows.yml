@@ -60,7 +60,7 @@ jobs:
           $r = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object MainWindowTitle; if (!$r) { throw "no window" }; "::notice title=start::Window: $($r.MainWindowTitle)"; $r | Stop-Process
       - name: A whole update, from the button to the program open again
         run: |
-          $d = $env:PM_INSTALLED; $was = (Get-Item "$d\app\main.py").CreationTimeUtc; $env:NO_PROXY = "127.0.0.1"
+          $d = $env:PM_INSTALLED; Set-Content "$d\app\old version.txt" "goes away"; $env:NO_PROXY = "127.0.0.1"
           $s = Start-Process python -ArgumentList 't_realupdate.py serve "got/Installer/Prime Mechanical PDF Editor Setup.exe"' -PassThru -WindowStyle Hidden; Start-Sleep 5
           $p = Start-Process "$d\python\pythonw.exe" -ArgumentList "t_realupdate.py drive" -PassThru
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $n = 0; $r = $null; $saw = $false; $t = Get-Date
@@ -73,14 +73,14 @@ jobs:
           $l = Get-ChildItem "$env:APPDATA\Prime Mechanical PDF Editor\update\updater.exe.log" -ErrorAction SilentlyContinue; if ($l) { "::notice title=progress::$(Get-Content $l) in $([int]((Get-Date) - $t).TotalSeconds) s" }
           if (!$saw) { throw "the progress window did not show" }
           Stop-Process $s; if (!$r) { throw "the program did not open again with its file" }
-          if ((Get-Item "$d\app\main.py").CreationTimeUtc -le $was) { throw "nothing was installed" }
+          if ((Test-Path "$d\app\old version.txt") -or !(Test-Path "$d\app\main.py")) { throw "nothing was installed" }
           "::notice title=update::Updated and open again: $($r.MainWindowTitle)"; $r | Stop-Process
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: Pictures from Windows, path: '\tmp\s_*.png', if-no-files-found: warn, retention-days: 14 }
   publish:  # a download page for each new version, only after every check has passed
     needs: windows
-    if: false  # 1.6.0 waits until its update screen is settled; normally: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
