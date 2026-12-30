@@ -160,12 +160,18 @@ def judge(der, others, when, trust, usages):
     """Is this certificate vouched for? -> {"ok", "root", "why", "gone" (cancelled), "asked" (could be checked for that), "chain"}"""
     c = cert(der); roots = trust.roots() if trust else []; others = list(others)+roots+(trust.between() if trust else []); r = {"ok": False, "root": None, "why": "", "gone": False, "asked": True, "chain": [der], "fix": None}; a, b = dates(c); t = when or datetime.datetime.now(UTC)
     if wincert.WIN:
-        L, err = wincert.chain(der, others, when, usages); at = next((i for i, (d, _) in enumerate(L) if d in roots), None); r["chain"] = [d for d, _ in L]
+        L, err = wincert.chain(der, others, when, usages)
+        if roots and err & 0x10020:  # not an authority Windows knows: ask again with the ones the person added
+            try:
+                L2, e2 = wincert.chain(der, others, when, usages, only=roots)
+                if not e2 & 0x10020: L, err = L2, e2
+            except OSError: pass
+        at = None if not err & 0x10020 else next((i for i, (d, _) in enumerate(L) if d in roots), None); r["chain"] = [d for d, _ in L]
         if at is not None:  # added here by the person: nothing above it matters
             err = 0
             for _, e in L[:at+1]: err |= e
             err &= ~(0x20 | 0x10000); L = L[:at+1]
-        r["gone"] = bool(err & 0x4000004); r["asked"] = not err & 0x1000040; bad = err & ~0x1000040; r["root"] = L[-1][0]
+        r["codes"] = [hex(e) for _, e in L]; r["gone"] = bool(err & 0x4000004); r["asked"] = not err & 0x1000040; bad = err & ~0x1000040; r["root"] = L[-1][0]
     else:
         chain = [der]; pool = {cert(d).subject.dump(): d for d in others}
         while not selfmade(cert(chain[-1])) and chain[-1] not in roots and len(chain) < 9 and (d := pool.get(cert(chain[-1]).issuer.dump())): chain.append(d)
@@ -222,7 +228,7 @@ def check(data, trust=None, pdf_password=None):
                     else: clock = f"It has a timestamp, but its time authority could not be confirmed: {q['why']}."
                 else: clock = "Its timestamp is damaged."
             else: clock = "The time comes from the signer's own PC."
-            j = judge(c.dump(), [x.dump() for x in s.other_embedded_certs], when, trust, DOCS); d["trusted"] = j["ok"]; d["chain"], d["root"], d["fix"] = j["chain"], j["root"], j["fix"]; changed = later and st.modification_level is not None and st.modification_level > ML.ANNOTATIONS
+            j = judge(c.dump(), [x.dump() for x in s.other_embedded_certs], when, trust, DOCS); d["trusted"] = j["ok"]; d["chain"], d["root"], d["fix"] = j["chain"], j["root"], j["fix"]; d["codes"] = j.get("codes"); changed = later and st.modification_level is not None and st.modification_level > ML.ANNOTATIONS
             d["state"] = "bad" if not d["ok"] or j["gone"] else "good" if j["ok"] and not changed and d["whole"] else "unsure"
             whole = "The document has been changed or damaged since it was signed." if not d["ok"] else "This signature does not cover the whole document." if not d["whole"] else "Not changed since it was signed." if not later else "The signed version is intact, but the file was changed after this signature." if changed else "The signed version is intact. The file was added to after this signature."
             person = (f"Signer confirmed by {who(cert(j['root']))}." if j["root"] != c.dump() else "You trust this signer.") if j["ok"] else f"Signer not confirmed: {j['why']}."

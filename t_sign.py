@@ -6,7 +6,7 @@ from cryptography import x509; from cryptography.x509.oid import NameOID as NO, 
 from pmpdf import sign,wincert
 from pyhanko.sign.timestamps import DummyTimeStamper; from pyhanko_certvalidator.registry import SimpleCertificateStore; from pyhanko.keys import load_private_key_from_pemder_data
 WIN=sys.platform=='win32'; now=datetime.datetime.now(datetime.timezone.utc); D=datetime.timedelta; O=os.path.abspath('/tmp/w/certs'); shutil.rmtree(O,ignore_errors=True); os.makedirs(O)
-web=http.server.ThreadingHTTPServer(('127.0.0.1',0),type('Q',(http.server.SimpleHTTPRequestHandler,),{'log_message':lambda *a:None,'__init__':lambda s,*a,**k:http.server.SimpleHTTPRequestHandler.__init__(s,*a,directory=O,**k)})); threading.Thread(target=web.serve_forever,daemon=True).start(); URL=f'http://127.0.0.1:{web.server_port}/'
+hits=[]; web=http.server.ThreadingHTTPServer(('127.0.0.1',0),type('Q',(http.server.SimpleHTTPRequestHandler,),{'log_message':lambda s,f,*a:hits.append(a[:2]),'__init__':lambda s,*a,**k:http.server.SimpleHTTPRequestHandler.__init__(s,*a,directory=O,**k)})); threading.Thread(target=web.serve_forever,daemon=True).start(); URL=f'http://127.0.0.1:{web.server_port}/'
 tag=os.urandom(3).hex(); nm=lambda t:x509.Name([x509.NameAttribute(NO.COMMON_NAME,f'{t} {tag}'),x509.NameAttribute(NO.ORGANIZATION_NAME,'Test Works')])
 def issue(name,by=None,key=None,ca=False,eku=(),a=-30,b=300,crl=None):
     key=key or rsa.generate_private_key(public_exponent=65537,key_size=2048); pk=by[1] if by else key; q=x509.CertificateBuilder().subject_name(nm(name)).issuer_name(by[0].subject if by else nm(name)).public_key(key.public_key()).serial_number(x509.random_serial_number()).not_valid_before(now+D(days=a)).not_valid_after(now+D(days=b)).add_extension(x509.BasicConstraints(ca,None),True).add_extension(x509.KeyUsage(not ca,not ca,False,False,False,ca,ca,False,False),True).add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),False).add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(pk.public_key()),False)
@@ -51,13 +51,13 @@ if WIN:
     own={o['name'].replace(' '+tag,''):o for o in sign.windows_ids()}; ok('Windows certificates are listed',{'Pat Signer','Curve Signer','Older Signer'}<=set(own),(list(own),len(wincert.mine()),said))
     for n in [k for k in ('Pat Signer','Curve Signer','Older Signer') if k in own]:
         b=sign.sign(pdf,sign.windows_signer(own[n]['der']),box=(50,60,250,120)); r=look(b); ok('signs with Windows: '+n,r['ok'] and r['state']=='good' and tag in r['name'],r['text'])
-    ok('and asked whether it was cancelled','could not be checked' not in r['text'],r['text']); r=look(signed(lost)); ok('a cancelled ID shows as bad',r['state']=='bad' and 'cancelled' in r['text'],r['text'])
+    ok('and asked whether it was cancelled','could not be checked' not in r['text'],(r['text'],r.get('codes'),hits)); r=look(signed(lost)); ok('a cancelled ID shows as bad',r['state']=='bad' and 'was cancelled' in r['text'],(r['text'],r.get('codes'),hits))
     b=None
     for _ in range(3):
         try: b=sign.sign(pdf,sign.windows_signer(next(iter(own.values()))['der']),box=(50,60,250,120),clock=sign.timestamper()); break
         except Exception as x: print('try again',repr(x)); wait(3000)
     r=look(b) if b else {}; ok('the real timestamp service, confirmed by Windows',r.get('timed') and 'DigiCert' in r['text'],r.get('text')); empty=sign.Trust(O+'/none'); ok('Windows does not know our test authority',not look(A,empty)['trusted'])
-    q=run('certutil','-f','-addstore','Root',O+'/r.pem'); r=look(A,empty); ok('an authority trusted in Windows counts',r['state']=='good',(r['text'],q.returncode)); run('certutil','-delstore','Root',root[0].serial_number.to_bytes(20,'big').hex())
+    q=run('certutil','-f','-addstore','Root',O+'/r.pem'); r=look(A,empty); ok('an authority trusted in Windows counts',r['state']=='good' and 'could not be checked' not in r['text'],(r['text'],r.get('codes'),q.returncode)); ok('and a cancelled ID there',look(signed(lost),empty)['state']=='bad'); run('certutil','-delstore','Root',root[0].serial_number.to_bytes(20,'big').hex())
     gone=sign.windows_signer(der(issue('Missing',mid)))
     try: sign.sign(pdf,gone,box=(50,60,250,120)); e=None
     except sign.CardError as x: e=x
