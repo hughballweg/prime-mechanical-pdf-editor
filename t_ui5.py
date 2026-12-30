@@ -25,19 +25,18 @@ click(0,350,90); ok('shape picked',v.ob and near(v.ob['box'],(299,59,102,62),2),
 drag(0,(40,170),(330,290)); ok('box picks several',v.ob and len(v.things(0).words(v.ob['ops']))>=2,v.ob and v.ob['box']); a,b=find('Supply'),find('Return'); drag(0,mid(find('Supply')),(mid(a)[0]+20,mid(a)[1]+300)); ok('they move together',near(find('Supply')[:2],(a[0]+20,a[1]+300)) and near(find('Return')[:2],(b[0]+20,b[1]+300)),(find('Supply'),find('Return'))); shot('ob')
 key(Qt.Key_Escape); ok('Esc lets go',v.ob is None and v.tool=='object'); key(Qt.Key_Escape); ok('Esc again selects',v.tool=='select')
 key(Qt.Key_D); ok('D is Edit object',v.tool=='object')
-# ---- adding words, then moving them, and fonts
-v.set_tool('addtext'); w.sync(); w.set_opt('font','Pacifico'); w.set_opt('size',24); click(0,100,400); keys('Prime'); QTest.keyClick(QApplication.focusWidget(),Qt.Key_Return,Qt.ControlModifier); wait(50)
-if v.editor: v.finish_edit(); wait(50)
-ok('added words',bool(find('Prime')),w.pdf.doc[0].get_text()[:80]); ok('ready to drag',v.tool=='object' and bool(v.ob),(v.tool,v.ob)); ok('in the chosen font',any('Pacifico' in s['font'] for bb in w.pdf.doc[0].get_text('dict')['blocks'] for l in bb.get('lines',[]) for s in l['spans']))
-b=find('Prime'); drag(0,mid(v.ob['box']),(mid(v.ob['box'])[0]+120,mid(v.ob['box'])[1]+40)); ok('added words move',near(find('Prime')[:2],(b[0]+120,b[1]+40)),find('Prime'))
-w.set_opt('font','Oswald'); wait(30); w.set_opt('bold',True); wait(30); sp=[s for bb in w.pdf.doc[0].get_text('dict')['blocks'] for l in bb.get('lines',[]) for s in l['spans'] if 'Prime' in s['text']]; ok('font changes in place',sp and 'Oswald' in sp[0]['font'] and 'Pacifico' not in sp[0]['font'],sp and sp[0]['font']); ok('still picked after a font change',bool(v.ob)); shot('font')
+# ---- adding words: a text box that moves, resizes and takes fonts
+v.set_tool('addtext'); w.sync(); w.set_opt('font','Pacifico'); w.set_opt('size',24); click(0,100,400); keys('Prime'); v.finish_edit(); wait(50); T=lambda: kind('text')[-1]
+b=T()['box']; ok('added words are a text box',T()['text']=='Prime' and near(b[:2],(100,400)) and b[2]<110,b); ok('ready to drag',v.tool=='select' and v.sel==[T()['xref']],(v.tool,v.sel)); ok('in the chosen font',T().get('font')=='Pacifico'); drag(0,mid(b),(mid(b)[0]+120,mid(b)[1]+40)); ok('added words move',near(T()['box'][:2],(b[0]+120,b[1]+40)),T()['box'])
+w.set_opt('font','Oswald'); wait(30); w.set_opt('bold',True); wait(30); ok('font changes in place',T()['font']=='Oswald' and T()['bold'],T()); ok('still picked after a font change',v.sel==[T()['xref']]); shot('font')
+v.set_tool('addtext'); click(0,100,520); v.editor.insertPlainText('✓ Prime'); v.finish_edit(); wait(80); ok('letters the fonts lack go into the page',v.tool=='object' and bool(v.ob) and '✓' in w.pdf.doc[0].get_text(),(v.tool,v.ob))
 w.resize(1100,760); wait(150); ok('options fit a narrow window',w.opts2.width()<=w.stage.width()+16,(w.opts2.width(),w.stage.width())); shot('nar'); w.resize(1440,900); wait(150); v.set_fit('page'); wait(50)
 # ---- edit text: click edits, drag moves
 w.run('t:edit'); b=find('Supply'); drag(0,mid(b),(mid(b)[0],mid(b)[1]+60)); ok('Edit text drags words',near(find('Supply')[:2],(b[0],b[1]+60)) and v.editor is None,find('Supply')); b=find('Supply'); click(0,*mid(b)); wait(50); ok('Edit text click edits',v.editor is not None); v.editor.selectAll(); keys('Exhaust air duct'); w.set_opt('size',20); QTest.keyClick(QApplication.focusWidget(),Qt.Key_Return,Qt.ControlModifier); wait(50)
 if v.editor: v.finish_edit(); wait(50)
 sp=[s for bb in w.pdf.doc[0].get_text('dict')['blocks'] for l in bb.get('lines',[]) for s in l['spans'] if 'Exhaust' in s['text']]; ok('new words, new size',sp and abs(sp[0]['size']-20)<.6 and not find('Supply'),sp and sp[0]['size'])
 # ---- text boxes take fonts too, and can be moved with Edit object
-v.set_tool('text'); w.sync(); w.set_opt('font','Lobster'); drag(0,(60,650),(260,700)); keys('Check fit'); v.finish_edit(); wait(50); a=kind('text')[0]; ok('text box font',a.get('font')=='Lobster',a.get('font')); w.run('t:object'); b=a['box']; drag(0,mid(b),(mid(b)[0]+80,mid(b)[1]-40)); a=kind('text')[0]['box']; ok('Edit object moves text boxes',near(a[:2],(b[0]+80,b[1]-40)),a)
+v.set_tool('text'); w.sync(); w.set_opt('font','Lobster'); drag(0,(60,650),(260,700)); keys('Check fit'); v.finish_edit(); wait(50); a=T(); ok('text box font',a.get('font')=='Lobster',a.get('font')); w.run('t:object'); b=a['box']; drag(0,mid(b),(mid(b)[0]+80,mid(b)[1]-40)); a=T()['box']; ok('Edit object moves text boxes',near(a[:2],(b[0]+80,b[1]-40)),a)
 ok('many fonts',len(F.names())>=75,len(F.names())); ok('every font loads',all(F.path(F.slot(f,b,i)) if False else F.qfont(f,14,b,i).family() for f in F.names() for b,i in ((0,0),(1,1)))); w.pdf.doc.tobytes(); T='/tmp/w/ob.pdf'; ok('saves',w.save_to(T)); q=fitz.open(T); ok('reads back',"Exhaust" in q[0].get_text() and 'Prime' in q[0].get_text())
 # ---- notes box and scale box
 import pmpdf.geom as G

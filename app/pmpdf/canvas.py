@@ -10,6 +10,7 @@ from .engine import style_of
 GAP, PADV, TILE, UNIT = 18, 24, 512, 96/72
 TOP, BOTTOM = 62, 78  # room for the bars that float over the page
 CLOUDY = ("cloud", "cloudcall", "cloudref")
+WORDY = ("text", "addtext", "callout", "edit")   # with these, a click on a text box changes its words
 DRAG = {"rect", "ellipse", "cloud", "cloudcall", "cloudref", "text", "callout", "line", "arrow", "pen", "redact", "crop", "linkbox", "snap", "zoombox", "check", "cross", "dot", "eraser", "addtext"} | {f"f:{k}" for k in ("text", "check", "radio", "combo", "list", "button", "date", "sign")}
 CLICKS = {"polyline", "polygon", "polycloud", "perimeter", "area", "count"}
 # tools that draw to scale: what they make, and how many points they take (0 = as many as you like)
@@ -26,7 +27,7 @@ class Editor(QPlainTextEdit):
         if self.over: return
         self.over = True; t = self.toPlainText(); self.hide(); self.deleteLater(); self.done(t if keep else None)
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Escape: self.finish(False)
+        if e.key() == Qt.Key_Escape: self.finish()   # done typing; Ctrl+Z takes it back
         elif e.key() in (Qt.Key_Return, Qt.Key_Enter) and (e.modifiers() & Qt.ControlModifier or getattr(self, "one", False) and not e.modifiers() & Qt.ShiftModifier): self.finish()
         elif e.key() == Qt.Key_Tab and getattr(self, "next", None): go = self.next; self.finish(); QTimer.singleShot(0, go)
         else: super().keyPressEvent(e)
@@ -419,9 +420,11 @@ class View(QAbstractScrollArea):
             if ty == "count" and not any(G.dist(p, c) < 11*a.get("k", 1) for c in a["pts"]): continue
             if ty == "callout" and not G_in(a["box"], *p) and not near_path(p, [(a["box"][0]+a["box"][2]/2, a["box"][1]+a["box"][3]/2), a["tip"]], t+3): continue
             return a
-    def roomy(self, b, i):
+    def roomy(self, b, i, kind=""):
         """On small things only the corners stretch, so the middle can be grabbed."""
-        s = self.z*UNIT; return i % 2 == 0 and max(b[2], b[3])*s > 24 or i % 2 == 1 and (b[2] if i in (1, 5) else b[3])*s > 60
+        s = self.z*UNIT
+        if kind in ("text", "callout") and i in (3, 7): return b[2]*s > 30   # the way to make a line of words wider or narrower
+        return i % 2 == 0 and max(b[2], b[3])*s > 24 or i % 2 == 1 and (b[2] if i in (1, 5) else b[3])*s > 60
     def knob_at(self, p):
         p = QPointF(p); near = lambda c: (c-p).manhattanLength() < 9
         if self.ob:
@@ -443,7 +446,7 @@ class View(QAbstractScrollArea):
             return None
         if self.sizable(a):
             for i, c in enumerate(self.knobs(self.to_view(self.sel_page, a["box"]))):
-                if near(c) and self.roomy(a["box"], i): return i
+                if near(c) and self.roomy(a["box"], i, a["type"]): return i
 
     # ------------------------------------------------------------ mouse
     def mousePressEvent(self, e):
@@ -461,7 +464,7 @@ class View(QAbstractScrollArea):
         if e.button() != Qt.LeftButton: return
         if not h: self.pick([], 0); self.textsel = []; self.fsel = None; self.viewport().update(); return
         n, x, y = h
-        if t in ("select", "hand", "fields", "object"):
+        if t in ("select", "hand", "fields", "object") or t in WORDY and self.sel:
             i = self.knob_at(p)
             if i is not None:
                 if self.ob: self.grab(self.ob["page"], (x, y), i); return
@@ -493,6 +496,9 @@ class View(QAbstractScrollArea):
                 if b and len(self.things(n).ops) < 4 and b[2]*b[3] > .8*W*H and not self.app.on_page(): self.note.emit("This page is one scanned picture, so the things in it can't be moved one by one.")
                 return
             self.take(n, []); self.drag = {"what": "band", "page": n, "from": (x, y), "band": [x, y, 0, 0]}; return
+        if t in WORDY:
+            a = self.mark_at(h)
+            if a and a["type"] in ("text", "callout") and not a.get("lock"): self.press_mark(a, n, (x, y), False); self.drag and self.drag.update(edit=True); return
         if t in TEXTY: self.drag = {"what": "text", "page": n, "start": self.near_word(h), "from": (x, y)}; self.textsel = []; return
         if t == "edit":
             u = self.unit_at(h)
@@ -515,10 +521,13 @@ class View(QAbstractScrollArea):
             if t == "eraser": self.drag["gone"] = set(); self.erase(n, (x, y))
             if t == "redact" and self.word_at(h) is not None: self.drag.update(what="text", start=self.near_word(h)); self.textsel = []
     def press_mark(self, a, n, p, shift):
+        again = False
         if shift and self.sel_page == n: self.pick([v for v in self.sel if v != a["xref"]] if a["xref"] in self.sel else self.sel+[a["xref"]], n)
-        elif a["xref"] not in self.sel or self.sel_page != n: self.pick([a["xref"]], n)
+        else:
+            if a["xref"] not in self.sel or self.sel_page != n: self.pick([a["xref"]], n)
+            elif len(self.sel) == 1 and a["type"] in ("text", "callout") and not a.get("lock"): again = True
         ms = [m for m in self.marks(n) if m["xref"] in self.sel and not m.get("lock")]
-        if ms: self.drag = {"what": "move", "page": n, "old": ms, "new": copy.deepcopy(ms), "from": p}
+        if ms: self.drag = {"what": "move", "page": n, "old": ms, "new": copy.deepcopy(ms), "from": p, "edit": again}
 
     # ------------------------------------------------------------ things in the page itself
     def take(self, n, ops):
@@ -670,8 +679,12 @@ class View(QAbstractScrollArea):
         elif w in ("move", "size", "point"):
             if d.get("moved"):
                 for a in d["new"]:
-                    if a["type"] in ("text", "callout") and w == "size": G.grow(a, least=G.frame(a)[2])
+                    if a["type"] in ("text", "callout") and w == "size":
+                        side = d["knob"] in (3, 7); a["tall"] = a.get("tall", 0) if side else G.frame(a)[2]
+                        if not (d["knob"] in (1, 5) and a.get("auto")): a.pop("auto", None)
+                        G.grow(a)
                 self.sel = self.pdf.set_marks(n, d["new"], d["old"]); self.picked.emit()
+            elif d.get("edit"): self.edit_mark(n, copy.deepcopy(d["old"][0]), False)
         elif w == "band":
             b = d["band"]
             if t == "object" and (b[2]*self.z > 4 or b[3]*self.z > 4): O = self.things(n).within(b); self.take(n, O); O or self.pick([a["xref"] for a in self.marks(n) if inside(G.bounds(a), b)], n)
@@ -725,7 +738,7 @@ class View(QAbstractScrollArea):
                 pw, ph = self.pdf.size(n); x = min(max(2, g[0] if g[0] >= f[0] else g[0]-w), pw-w-2); a = self.new({"type": t, "box": [x, min(max(2, g[1]-h/2), ph-h-2), w, h], "tip": f}, n)
             else: a = self.new({"type": t, "box": [f[0], f[1]-9*k, 200*k, 20*k] if small else b}, n)
             self.edit_mark(n, a, True); return
-        if t == "addtext": self.type_new(n, (b[0], b[1]) if not small else f); return
+        if t == "addtext": self.type_new(n, f) if small or b[2]*self.z < 24 else self.edit_mark(n, self.new({"type": "text", "box": b}, n), True); return
         if t == "redact":
             if not small: self.pdf.add_mark(n, self.new({"type": "redact", "quads": [G.corners(b)], "color": "#000000"}, n))
             return
@@ -823,22 +836,32 @@ class View(QAbstractScrollArea):
         if self.fedit: self.fedit.place()
     def finish_edit(self):
         if self.editor: ed, self.editor = self.editor, None; ed.finish()
-    def open_editor(self, text, place, css, done, one=False):
+    def open_editor(self, text, place, css, done, one=False, mark=False):
+        """one: a single line, so Enter finishes. Everywhere else Enter starts a new line. mark: start with all the words picked."""
         def end(t): self.editor = None; done(t); self.setFocus()
-        ed = Editor(self, end); ed.one = one; ed.setPlainText(text); ed.css = css; ed.setStyleSheet(css); ed.place = place.__get__(ed); ed.place(); ed.textChanged.connect(lambda: ed.place()); ed.show(); ed.setFocus(); ed.selectAll() if text and one else ed.moveCursor(ed.textCursor().MoveOperation.End); self.editor = ed; spell.watch(ed); return ed
+        ed = Editor(self, end); ed.one = one; ed.setPlainText(text); ed.css = css; ed.setStyleSheet(css); ed.place = place.__get__(ed); ed.place(); ed.textChanged.connect(lambda: ed.place()); ed.show(); ed.setFocus(); ed.selectAll() if text and (one or mark) else ed.moveCursor(ed.textCursor().MoveOperation.End); self.editor = ed; spell.watch(ed); return ed
     def edit_mark(self, n, a, new):
         def place(ed):
-            s = self.z*UNIT; b = self.to_view(n, a["box"]); f = G.screen_font(G.face(a), max(6, round(a["size"]*s))); dress(ed, f); p = G.PAD*a.get("k", 1)*s; ed.document().setDocumentMargin(p); lines = max(1, len(G.wrap(ed.toPlainText() or "x", max(20, a["box"][2]-2*G.PAD*a.get("k", 1)), a["size"], G.face(a)))); ed.setGeometry(int(b.x()), int(b.y()), int(b.width())+2, int(max(b.height(), lines*a["size"]*G.LH*s+2*p+4)))
+            if a.get("auto"): a["text"] = ed.toPlainText(); G.grow(a)
+            s = self.z*UNIT; b = self.to_view(n, a["box"]); f = G.screen_font(G.face(a), max(6, round(a["size"]*s))); dress(ed, f); p = G.PAD*a.get("k", 1)*s; ed.document().setDocumentMargin(p); lines = max(1, len(G.wrap(ed.toPlainText() or "x", max(20, a["box"][2]-2*G.PAD*a.get("k", 1)), a["size"], G.face(a)))); room = max([ed.fontMetrics().horizontalAdvance(l) for l in ed.toPlainText().split("\n")]+[0])+2*p+10 if a.get("auto") and b.width() < a["auto"]*s-1 else 0; ed.setGeometry(int(b.x()), int(b.y()), int(max(b.width()+2, room, 60 if a.get("auto") else 0)), int(max(b.height(), lines*max(a["size"]*G.LH*s, ed.fontMetrics().lineSpacing())+2*p+4)))
         def done(t):
             if t is not None and t.strip():
+                if new and not a.get("auto") and a["type"] == "text": a.setdefault("tall", a["box"][3])
                 a["text"] = t.rstrip(); G.grow(a)
-                if new: self.add(a, n)
+                if new:
+                    if G.clean(a["text"]) != a["text"].replace("\t", "    ") and a["type"] == "text" and not re.search("[\u2032\u2033\u2300\u2205]", a["text"]): self.write(n, a); return   # letters a text box can't show
+                    self.add(a, n); self.app.tip("textbox", "Drag the box to move it. Drag a handle to resize it: the words keep their size. Click it again to change the words.")
                 else: self.sel = self.pdf.set_marks(n, [a], [a]); self.picked.emit()
-            elif new and not self.app.keep_tool(): self.done_tool()
+            elif new: self.app.keep_tool() or self.done_tool()
+            elif t is not None: self.sel = []; self.pdf.remove_marks(n, [a["xref"]]); self.picked.emit()
             self.viewport().update()
         if a.get("rot"): self.asked.emit("rottext", (n, a, new, done)); return
         def take(key, v): a[key] = v*a.get("k", 1) if key == "size" else v
         self.open_editor(a["text"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#fffef4;color:{a['color']};border:1px solid {theme.C['accent']}}}", done); self.editor.take = take
+    def write(self, n, a):
+        """Words with letters the text box fonts lack go into the page itself, which can hold any font."""
+        msg = self.pdf.add_text(n, (a["box"][0], a["box"][1]), a["text"], a["size"], a["color"], a.get("font"), a.get("bold"), a.get("ital")); msg and self.note.emit(msg)
+        if not self.app.keep_tool(): self.app.run("t:object"); L = self.things(n); self.take(n, L.objects[-1]["ops"] if L.objects else [])
     def add_callout(self, n, c):
         """A text box for this cloud, with an arrow that finds the cloud by itself."""
         k = self.k(n); w, h, g = 170*k, 24*k, 34*k; x, y, cw, ch = G.bounds(c); W, H = self.pdf.size(n); m = 4*k
@@ -889,7 +912,7 @@ class View(QAbstractScrollArea):
         def more():
             b = next((m for m in self.marks(n) if m["type"] == "notes"), None); j = 0 if i is None else i+1
             if b and j < len(b["rows"]): self.edit_notes(n, b, j)
-        ed = self.open_editor(a["title"] if i is None else a["rows"][i]["t"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#fffef4;color:{a['color']};border:1px solid {theme.C['accent']}}}", done, True); ed.next = more; ed.moveCursor(ed.textCursor().MoveOperation.End) if i is not None else None; return ed
+        ed = self.open_editor(a["title"] if i is None else a["rows"][i]["t"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#fffef4;color:{a['color']};border:1px solid {theme.C['accent']}}}", done, i is None, True); ed.next = more; ed.moveCursor(ed.textCursor().MoveOperation.End) if i is not None else None; return ed
     def edit_unit(self, n, u):
         """Edit the words that are already in the page."""
         look = {}; name = fonts.known(u["font"]); b0, i0 = style_of(u["font"], u["flags"])
@@ -898,6 +921,7 @@ class View(QAbstractScrollArea):
             if not look.get("font") and name is None: f = QFont("Times New Roman" if u["flags"] & 4 else "Arial"); f.setPixelSize(px); f.setBold(B); f.setItalic(I)
             dress(ed, f); m = ed.fontMetrics(); text = ed.toPlainText()
             if len(u["lines"]) == 1: ed.setLineWrapMode(QPlainTextEdit.NoWrap); w = max(b.width(), m.horizontalAdvance(text))+16; h = m.lineSpacing()+4
+            if len(u["lines"]) == 1: h = m.lineSpacing()*(1+text.count("\n"))+4
             else: w = b.width()+14; h = max(b.height(), m.lineSpacing()*(1+text.count("\n")+sum(m.horizontalAdvance(l)//max(1, int(b.width())) for l in text.split("\n"))))+8
             if u["angle"]: w = max(w, m.horizontalAdvance(text)+16)
             ed.setGeometry(int(b.x())-3, int(b.y())-1, int(w), int(h))
@@ -906,17 +930,10 @@ class View(QAbstractScrollArea):
             if t is not None and (t != u["text"] or look):
                 msg = self.pdf.replace_text(n, u, t, **look); msg and self.note.emit(msg)
         def take(key, v): look[key] = v*self.k(n) if key == "size" else v
-        self.open_editor(u["text"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#ffffff;color:{u['color'] if QColor(u['color']).lightness() < 215 else '#111111'};border:1px solid {theme.C['accent']}}}", done, len(u["lines"]) == 1); self.editor.take = take; self.editor.now = lambda: {"font": look.get("font", name), "bold": look.get("bold", b0), "ital": look.get("ital", i0), "size": look.get("size", u["size"])/self.k(n), "color": look.get("color", u["color"])}; self.picked.emit()
+        self.open_editor(u["text"], place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#ffffff;color:{u['color'] if QColor(u['color']).lightness() < 215 else '#111111'};border:1px solid {theme.C['accent']}}}", done, mark=len(u["lines"]) == 1); self.editor.take = take; self.editor.now = lambda: {"font": look.get("font", name), "bold": look.get("bold", b0), "ital": look.get("ital", i0), "size": look.get("size", u["size"])/self.k(n), "color": look.get("color", u["color"])}; self.picked.emit()
     def type_new(self, n, at):
-        o = dict(self.app.style("text")); K = self.k(n)
-        def place(ed): s = self.z*UNIT; size = o["size"]*K; b = self.to_view(n, [at[0], at[1], 200, size*1.3]); f = fonts.qfont(o.get("font"), max(6, round(size*s)), o.get("bold"), o.get("ital")); dress(ed, f); ed.setLineWrapMode(QPlainTextEdit.NoWrap); m = ed.fontMetrics(); T = ed.toPlainText().split("\n"); ed.setGeometry(int(b.x()), int(b.y()), max(160, max(m.horizontalAdvance(l) for l in T)+20), m.lineSpacing()*len(T)+6)
-        def done(t):
-            made = bool(t and t.strip())
-            if made: msg = self.pdf.add_text(n, at, t.rstrip(), o["size"]*K, o["color"], o.get("font"), o.get("bold"), o.get("ital")); msg and self.note.emit(msg)
-            if self.app.keep_tool(): return
-            if not made: self.done_tool(); return
-            self.app.run("t:object"); L = self.things(n); self.take(n, L.objects[-1]["ops"] if L.objects else [])
-        self.open_editor("", place, f"QPlainTextEdit{{padding:0;border-radius:0;background:#ffffff;color:{o['color']};border:1px solid {theme.C['accent']}}}", done); self.editor.take = lambda key, v: o.update({key: v})
+        """Click and type: a text box that is as wide as its words until it is resized."""
+        W = self.pdf.size(n)[0]; k = self.k(n); at = (max(2, min(at[0], W-90*k)), at[1]); a = self.new({"type": "text", "box": [at[0], at[1], 10, 10]}, n); a["auto"] = W-at[0]-4; G.grow(a); self.edit_mark(n, a, True)
 
     # ------------------------------------------------------------ form fields: click and type, click and choose
     def close_field(self):

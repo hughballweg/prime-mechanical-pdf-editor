@@ -1,5 +1,12 @@
 # What's new
 
+## 1.11.0
+
+- Add text now makes a text box. Click it to move it, drag a handle to resize it, and click it again to change the words. Resizing never stretches the words.
+- Enter always starts a new line while you type. Click away or press Esc to finish. Esc no longer throws away what you typed.
+- Clicking a text box with Edit text, Add text or Text box changes its words, and there is an Edit words button above the page.
+- Words in text boxes, callouts and the notes box now come along when you export to Word, Excel, PowerPoint or text.
+
 ## 1.10.1
 
 - Fixed: a window could stop responding while you moved it, most of all with two windows open or when moving to another monitor. The slow redrawing now waits until you let go.

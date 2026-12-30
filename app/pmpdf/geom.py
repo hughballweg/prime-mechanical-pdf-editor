@@ -369,7 +369,10 @@ def text_height(a):
     return len(wrap(a["text"], frame(a)[1]-2*p, s, face(a)))*s*LH+2*p
 
 
-def grow(a, least=0):
+def grow(a, least=None):
+    """Fit a text box around its words. auto: it was never given a width, so it is as wide as its longest line, up to that much. tall: the height it was dragged to."""
+    if a.get("auto"): set_size(a, min(a["auto"], max(text_w(l, a["size"], face(a)) for l in (a["text"] or " ").split("\n"))*1.004+2*PAD*a.get("k", 1)+a["size"]*.15), frame(a)[2])
+    least = a.get("tall", 0) if least is None else least
     set_size(a, frame(a)[1], max(least, text_height(a)))
 
 
