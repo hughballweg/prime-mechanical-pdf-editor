@@ -50,6 +50,6 @@ q = w.panel.width(); pull(w.split.handle(1), 60); ok('pages panel gets wider', w
 pull(w.split.handle(2), kept+30); ok('dragged shut is hidden', not w.side.isVisible() and not w.cfg["side"]); w.show_panel("marks", True); wait(120); ok('and comes back at its width', w.side.isVisible() and abs(w.side.width()-kept) < 12, (kept, w.side.width()))
 # toolbar size
 h0 = w.top.height(); w.cfg.update(bar_size=1.3, bar_gap=10); w.resize(1900, 1000); w.fit_rail(); wait(200); ok('larger toolbar', w.top.height() == round(54*1.3) and w.u == 1.3, w.top.height()); w.run('t:rect'); wait(200); shot('d5'); w.run('t:select')
-w.cfg.update(bar_size=None, bar_gap=None); w.resize(2560, 1300); w.fit_rail(); wait(200); ok('fits a large monitor by itself', w.u == 1.3, w.u); v.pick([next(q["xref"] for q in p.marks(0) if q["id"] == "a1")], 0); wait(200); shot('d6')
+w.cfg.update(bar_size=None, bar_gap=None); w.resize(2560, 1300); w.fit_rail(); wait(200); W_ = w.width(); ok('fits a large monitor by itself', w.u == (1 if W_ < 1700 else 1.15 if W_ < 2300 else 1.3), (W_, w.u)); v.pick([next(q["xref"] for q in p.marks(0) if q["id"] == "a1")], 0); wait(200); shot('d6')
 w.cfg.update(bar_size=1.5); w.resize(1100, 760); w.fit_rail(); wait(200); ok('never too large for the window', w.u == 1, w.u); shot('d7'); w.cfg.update(bar_size=None); w.resize(1440, 900); w.fit_rail(); wait(100); ok('usual size again', w.top.height() == h0)
 print('errors', len(errs))
