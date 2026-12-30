@@ -970,7 +970,7 @@ class Window(QMainWindow):
     def c_reppages(self):
         f = QFileDialog.getOpenFileName(self, "Take the new pages from", self.folder(), PDFS)[0]
         if not f: return
-        s = fitz.open(f)
+        s = fitz.open(stream=open(f, "rb").read(), filetype="pdf")   # read whole, so the file on disk stays free
         if s.needs_pass: raise Locked()
         r = run_box(ReplaceBox(self, self.here(), Source(s, os.path.basename(f)), ranges, self.picked_pages(), self.view.cur))
         if r: ns = ranges(r["n"], len(self.pdf)); self.pdf.replace_pages(ns, s, r["ns"], r["k"], r["t"]); self.view.go(ns[0]); self.say(f"Replaced {len(ns)} page{'s' if len(ns) > 1 else ''}.")

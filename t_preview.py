@@ -4,6 +4,7 @@ exec(open(ROOT+'/t_ui.py').read())
 import fitz, glob; from pmpdf import pagebox as P; from PySide6.QtWidgets import QFileDialog as FD
 O='/tmp/w/prev/'; shutil.rmtree(O,ignore_errors=True); os.makedirs(O); S={'f':'x.pdf','o':''}
 FD.getOpenFileName=staticmethod(lambda *a,**k:(S['o'],'')); FD.getOpenFileNames=staticmethod(lambda *a,**k:(S['oo'],'')); FD.getExistingDirectory=staticmethod(lambda *a,**k:O); FD.getSaveFileName=staticmethod(lambda *a,**k:(S.update(asked=a[2]),O+S['f'],'')[1:]); W.QDesktopServices=type('Q',(),{'openUrl':staticmethod(lambda u:S.update(shown=u.toLocalFile()))})
+load=lambda f:fitz.open(stream=open(f,'rb').read(),filetype='pdf')   # Windows won't replace a file that is still open
 def make(f,n,word):
     d=fitz.open()
     for i in range(n):
@@ -28,17 +29,17 @@ b.resize(1020,690); wait(400); b.grab().save('/tmp/s_pv1.png'); q=b.ws['p']; Q=q
 for t,x in (('Odd pages','1, 3, 5, 7, 9, 11'),('The other pages instead','2, 4, 6, 8, 10, 12'),('Wide pages','1, 5, 9'),('Backward order','9, 5, 1'),('All pages','all'),('From this page to the end','2-12')): Q[t].trigger(); ok(t,q.e.text()==x,q.e.text())
 q.e.setText('40'); ok('a wrong page number stops it',b.problem() and not b.go.isEnabled() and not v.big.cards,b.problem()); q.e.setText(''); ok('so does an empty box',bool(b.problem())); q.e.setText('3-12'); b.put({'as':'few','n':4}); ok('few names',[f for f,_ in b.files()]==['Plans - pages 3-6.pdf','Plans - pages 7-10.pdf','Plans - pages 11-12.pdf'],b.note.text()); b.close()
 # extract
-use({'p':'2-4','as':'one','o':False}); w.run('extract'); d=fitz.open(O+'x.pdf'); ok('one file',words(d)==base[1:4] and w.bar.count()==2 and S['asked'].endswith('twelve pages 2-4.pdf') if 'asked' in S else False,S.get('asked')); ok('markups kept',len(list(d[0].annots()))==1 and not list(d[1].annots()))
-use({'p':'2','as':'one','o':False,'c':'out','t':90}); w.run('extract'); d=fitz.open(O+'x.pdf'); ok('markups left out, page turned',not list(d[0].annots()) and d[0].rotation==90)
-use({'p':'2','as':'one','o':False,'c':'flat'}); w.run('extract'); d=fitz.open(O+'x.pdf'); red=lambda pg:any(x.get('color') and x['color'][0]>.8 and x['color'][1]<.3 for x in pg.get_drawings()); ok('markups made part of the page',not list(d[0].annots()) and red(d[0]))
-use({'p':'5, 1','as':'each'}); w.run('extract'); ok('a file for each',words(fitz.open(O+'twelve - page 5.pdf'))==['P5'] and words(fitz.open(O+'twelve - page 1.pdf'))==['P1'])
+use({'p':'2-4','as':'one','o':False}); w.run('extract'); d=load(O+'x.pdf'); ok('one file',words(d)==base[1:4] and w.bar.count()==2 and S['asked'].endswith('twelve pages 2-4.pdf') if 'asked' in S else False,S.get('asked')); ok('markups kept',len(list(d[0].annots()))==1 and not list(d[1].annots()))
+use({'p':'2','as':'one','o':False,'c':'out','t':90}); w.run('extract'); d=load(O+'x.pdf'); ok('markups left out, page turned',not list(d[0].annots()) and d[0].rotation==90)
+use({'p':'2','as':'one','o':False,'c':'flat'}); w.run('extract'); d=load(O+'x.pdf'); red=lambda pg:any(x.get('color') and x['color'][0]>.8 and x['color'][1]<.3 for x in pg.get_drawings()); ok('markups made part of the page',not list(d[0].annots()) and red(d[0]))
+use({'p':'5, 1','as':'each'}); w.run('extract'); ok('a file for each',words(load(O+'twelve - page 5.pdf'))==['P5'] and words(load(O+'twelve - page 1.pdf'))==['P1'])
 use({'p':'9, 2','as':'tab','d':True}); w.run('extract'); ok('a new tab in the order typed',w.pdf is not p0 and now()==['P9','P2'] and w.pdf.dirty,now()); ok('and out of this file',words(p0.doc)==[x for x in base if x not in('P9','P2')]); w.pdf.dirty=False; w.close_doc(w.bar.currentIndex()); wait(50); w.run('undo'); ok('undo',now()==base)
 use({'p':'all','d':True}); w.run('extract'); ok('never deletes every page',now()==base and BOX['b'].problem())
 # split
-use({'h':'b'},lambda b:see(b,'pv2')); w.run('split'); F=[f for f,_ in BOX['b'].files()]; ok('by bookmark, with the pages before it',F==['twelve - 01 before the first bookmark.pdf','twelve - 02 Plans.pdf','twelve - 03 Details.pdf'] and [len(fitz.open(O+f)) for f in F]==[1,4,7],F); ok('folder shown',os.path.normpath(S.get('shown',''))==os.path.normpath(O))
+use({'h':'b'},lambda b:see(b,'pv2')); w.run('split'); F=[f for f,_ in BOX['b'].files()]; ok('by bookmark, with the pages before it',F==['twelve - 01 before the first bookmark.pdf','twelve - 02 Plans.pdf','twelve - 03 Details.pdf'] and [len(load(O+f)) for f in F]==[1,4,7],F); ok('folder shown',os.path.normpath(S.get('shown',''))==os.path.normpath(O))
 def pick(b): b.tick(3); b.tick(7); b.tick(3); b.tick(4); b.list.topLevelItem(1).setText(0,'Middle'); b.to_part(1); S['lab']=b.view.label.text(); see(b,'pv3')
-use({'h':'s','o':False},pick); w.run('split'); ok('at chosen pages, renamed',[len(ns) for _,ns in BOX['b'].files()]==[4,3,5] and words(fitz.open(O+'Middle.pdf'))==base[4:7],BOX['b'].files()); ok('says which file',S['lab']=='Page 5, in file 2 of 3',S['lab'])
-use({'h':'r','r':'1-2, 40'}); w.run('split'); ok('bad range',bool(BOX['b'].problem())); use({'h':'r','r':'1-2, 10-end','f':'Set','o':False}); w.run('split'); ok('by range',words(fitz.open(O+'Set - 02 pages 10-end.pdf'))==base[9:])
+use({'h':'s','o':False},pick); w.run('split'); ok('at chosen pages, renamed',[len(ns) for _,ns in BOX['b'].files()]==[4,3,5] and words(load(O+'Middle.pdf'))==base[4:7],BOX['b'].files()); ok('says which file',S['lab']=='Page 5, in file 2 of 3',S['lab'])
+use({'h':'r','r':'1-2, 40'}); w.run('split'); ok('bad range',bool(BOX['b'].problem())); use({'h':'r','r':'1-2, 10-end','f':'Set','o':False}); w.run('split'); ok('by range',words(load(O+'Set - 02 pages 10-end.pdf'))==base[9:])
 W.sure=lambda *a:S.update(q=a[1]) or False; t0=os.path.getmtime(O+'Middle.pdf'); m0=os.path.getmtime(O+'Set - 02 pages 10-end.pdf'); w.run('split'); ok('asks before replacing files',S.get('q')=='Replace files?' and os.path.getmtime(O+'Set - 02 pages 10-end.pdf')==m0); W.sure=lambda *a:True
 # insert
 S['oo']=[O+'new.pdf',ROOT+'/app/prime.png']; w.view.go(1); use({'p':'3, 1','w':'before','a':3},lambda b:(S.update(tt=b.cards(b.steps()[0])[0].title,note=b.note.text()),see(b,'pv4'))); w.run('insfile'); ok('chosen pages, in order',now()==base[:2]+['N3','N1']+base[2:],now()[:6]); ok('names the file',S['tt']=='new.pdf, page 3' and S['note'].endswith('between pages 2 and 3.'),(S['tt'],S['note'])); w.run('undo'); ok('one undo',now()==base)
@@ -47,7 +48,7 @@ use({'w':'end'}); w.run('insfile'); ok('all, at the end',len(w.pdf)==16); w.run(
 S['o']=O+'new.pdf'; toc=w.pdf.doc.get_toc(); use({'n':'2, 6','m':'1-2','k':True},lambda b:(S.update(c=[c.title for c in b.cards(b.steps()[1])]),see(b,'pv5'))); w.run('reppages'); ok('two swapped',now()==['P1','N1','P3','P4','P5','N2']+base[6:],now()); ok('old beside new',S['c']==['Now, page 6','New, page 2 of new.pdf'],S['c']); ok('markups and scale stay',[a['type'] for a in w.pdf.marks(1)]==['rect'] and w.pdf.scales.get(1)); ok('bookmarks stay',w.pdf.doc.get_toc()==toc,w.pdf.doc.get_toc()); w.run('undo'); ok('undo',now()==base)
 use({'n':'2','m':'1-2'}); w.run('reppages'); ok('needs as many new as old',now()==base and BOX['b'].problem())
 # delete and move
-use({'p':'3-4','s':True},lambda b:see(b,'pv6')); S['f']='gone.pdf'; w.run('delpages'); ok('deleted, saved first',now()==base[:2]+base[4:] and words(fitz.open(O+'gone.pdf'))==base[2:4]); w.run('undo')
+use({'p':'3-4','s':True},lambda b:see(b,'pv6')); S['f']='gone.pdf'; w.run('delpages'); ok('deleted, saved first',now()==base[:2]+base[4:] and words(load(O+'gone.pdf'))==base[2:4]); w.run('undo')
 use({'p':'2-3','w':'after','a':5}); w.run('movepages'); ok('moved',now()==['P1','P4','P5','P2','P3']+base[5:],now()); w.run('undo'); ok('back',now()==base)
 W.run_box=lambda b:None
 for c in ('extract','split','insfile','reppages','delpages','movepages'): w.run(c)
