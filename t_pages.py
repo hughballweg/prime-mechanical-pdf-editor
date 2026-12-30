@@ -55,6 +55,6 @@ for W0 in (1100,1190,1290,1440,1700):
     w.resize(W0,900); wait(150); shot(f'top{W0}'); L=[q for q in (*w.tabs.values(),w.b_set) if q.isVisible()]; bad=[q.text() for q in L if tight(q)]+[a.text() for a,b in zip(L,L[1:]) if a.geometry().right()>b.geometry().left()]; e=w.modes.mapTo(w,QPoint(L[-1].geometry().right(),0)).x(); ok(f'top bar fits at {W0}',not bad and e<w.b_undo.mapTo(w,QPoint(0,0)).x() and w.width()<=W0+1,(bad,e,w.width()))
 w.resize(1440,900); wait(200); t.scrollToTop(); w.view.go(0)
 # a wide sidebar shows pages side by side
-sp=next(x for x in w.findChildren(W.QSplitter) if x.isAncestorOf(t)); s=sp.sizes(); s[0]+=260; s[1]-=260; sp.setSizes(s); wait(300); ok('two across',not t.one(),V.width()); pull(mid(0),half(3,True),see=lambda:(gaps.append(t.gap),shot('pg3'))); ok('lands beside page 4',gaps[-1]==4 and order()[:5]==[2,3,4,1,5],(gaps,order()[:5]))
+sp=next(x for x in w.findChildren(W.QSplitter) if x.isAncestorOf(t)); s=sp.sizes(); s[0]+=260; s[1]-=260; sp.setSizes(s); wait(300); ok('two across',not t.one(),V.width()); QApplication.platformName()!='offscreen' and (QCursor.setPos(V.mapToGlobal(half(3,True))),wait(50)); pull(mid(0),half(3,True),see=lambda:(gaps.append(t.gap),shot('pg3'))); ok('lands beside page 4',gaps[-1]==4 and order()[:5]==[2,3,4,1,5],(gaps,order()[:5]))
 w.pdf.save('/tmp/w/moved.pdf') if hasattr(w.pdf,'save') else open('/tmp/w/moved.pdf','wb').write(w.pdf.data()); q=fitz.open('/tmp/w/moved.pdf'); ok('saved that way',[int(p.get_text().split()[0]) for p in q][:5]==[2,3,4,1,5])
 print('errors',len(errs))

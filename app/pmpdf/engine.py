@@ -144,8 +144,28 @@ class Pdf:
     def replace(self, n, other, frm):
         with self.change("Replace page"):
             self.doc.insert_pdf(other, from_page=frm, to_page=frm, start_at=n); self.doc.delete_page(n+1)
-    def extract(self, ns):
-        d = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf"); d.select(list(ns)); sc = {i: self.scales[n] for i, n in enumerate(ns) if n in self.scales}; d.xref_set_key(d.pdf_catalog(), "PMScales", pdfstr(json.dumps(sc)) if sc else "null"); return d.tobytes(garbage=4, deflate=True)
+    def extract(self, ns, marks="keep", turn=0):
+        """The pages as a new file. marks: keep, flat (part of the page) or out."""
+        d = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf"); d.select(list(ns)); sc = {i: self.scales[n] for i, n in enumerate(ns) if n in self.scales}; d.xref_set_key(d.pdf_catalog(), "PMScales", pdfstr(json.dumps(sc)) if sc else "null")
+        if marks == "flat": d.bake(annots=True, widgets=False)
+        elif marks == "out":
+            for i in range(len(d)):
+                p = d[i]
+                for x in [a.xref for a in p.annots() or []]:
+                    with contextlib.suppress(ValueError, RuntimeError): p.delete_annot(p.load_annot(x))   # a pop-up may already have gone with its note
+        if turn:
+            for i in range(len(d)): p = d[i]; p.set_rotation((p.rotation+turn) % 360)
+        return d.tobytes(garbage=4, deflate=True)
+    def replace_pages(self, ns, other, ms, keep=False, turn=0):
+        """Swap each page of ns for the page of the other file at the same place in ms."""
+        with self.change("Replace page" if len(ns) == 1 else "Replace pages"):
+            toc = self.doc.get_toc(); sc = page_scales(other)
+            for n, m in zip(ns, ms):
+                old = [a for a in self.marks(n) if a["type"] not in ("other", "picture")] if keep else []; self.doc.insert_pdf(other, from_page=m, to_page=m, start_at=n, widgets=True); self.doc.delete_page(n+1)
+                if turn: p = self.doc[n]; p.set_rotation((p.rotation+turn) % 360)
+                if m in sc: self.scales[n] = sc[m]
+                for a in old: self._write_mark(n, a)
+            if toc: self.doc.set_toc(toc)
     def crop(self, ns, box, ref):
         """box is in base space of page ref; the same margins are used on every page."""
         w, h = self.size(ref); l, t, r, b = box[0]/w, box[1]/h, (box[0]+box[2])/w, (box[1]+box[3])/h

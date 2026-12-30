@@ -6,13 +6,14 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QStyle, QTabBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 from . import fonts, geom as G, theme, __version__
 from .canvas import UNIT, View
-from .dialogs import COLORS, Authorities, OrderBox, SignBox, Swatch, form, paper, sure, tell
-from .engine import NAMES, Locked, Pdf, style_of, write_file
+from .dialogs import COLORS, Authorities, SignBox, Swatch, form, paper, sure, tell
+from .engine import NAMES, Locked, Pdf, page_scales, style_of, write_file
 from .frame import WIN, Frame
 from .icons import icon, logo
 from . import spell
 from .tabs import Tabs
 from .thumbs import Thumbs
+from .pagebox import CombineBox, DeleteBox, ExtractBox, InsertBox, MoveBox, ReplaceBox, Source, SplitBox, run_box
 from .settings import SettingsWindow
 from .update import Updater, history, quiet
 from .whatsnew import UpdateWindow, WhatsNew
@@ -923,51 +924,60 @@ class Window(QMainWindow):
         if o: self.pdf.insert_blank(o["at"], o["w"], o["h"], o["n"]); self.view.go(o["at"]); self.say(f"Added {o['n']} blank page{'s' if o['n'] > 1 else ''}.")
     def c_insfile(self):
         fs = QFileDialog.getOpenFileNames(self, "Insert pages from", self.folder(), ANY)[0]
-        if not fs: return
-        r = form(self, "Insert pages", [("a", "Put them after page", "int", self.view.cur+1, (0, len(self.pdf)))], "Insert", "Use 0 to put them at the front.")
-        if r: at = r["a"]; self.to_pdfs(fs, lambda L: self.insert_all(L, at))
-    def insert_all(self, L, at):
-        for name, data in L: src = fitz.open(stream=data, filetype="pdf"); self.pdf.insert_pdf(src, at); at += len(src)
-        self.say("Pages inserted.")
+        if fs: self.to_pdfs(fs, self.insert_all)
+    def insert_all(self, L):
+        out = fitz.open(); names = []; sc = {}
+        for f, data in L: s = fitz.open(stream=data, filetype="pdf"); sc.update({k+len(out): v for k, v in page_scales(s).items()}); names += [(os.path.basename(f), k) for k in range(len(s))]; out.insert_pdf(s, widgets=True)
+        r = run_box(InsertBox(self, Source(out, names=names), ranges, self.view.cur, len(self.pdf)))
+        if not r: return
+        q = Pdf(data=out.tobytes()); q.scales = sc; self.pdf.insert_pdf(fitz.open(stream=q.extract(r["ns"], r["c"], r["t"]), filetype="pdf"), r["at"]); self.view.go(r["at"]); self.say(f"{len(r['ns'])} page{'s' if len(r['ns']) > 1 else ''} inserted.")
+    def here(self): return Source(self.pdf.doc, self.pdf.name)
+    def write_files(self, L, marks="keep", turn=0):
+        """Make several files in a folder. -> the folder, or None"""
+        d = QFileDialog.getExistingDirectory(self, "Choose a folder for the new files", self.folder())
+        if not d: return None
+        there = [f for f, _ in L if os.path.exists(os.path.join(d, f))]
+        if there and not sure(self, "Replace files?", f"{there[0]} is already in that folder."+(f" So are {len(there)-1} more of the new files." if len(there) > 1 else ""), "Replace"): return None
+        self.busy(lambda: [write_file(os.path.join(d, f), self.pdf.extract(ns, marks, turn)) for f, ns in L]); return d
     def c_delpages(self):
-        ns = self.picked_pages()
-        if len(ns) == 1: ns, _ = self.ask_pages("Delete pages", "Delete")
-        if not ns: return
-        if len(ns) >= len(self.pdf): self.say("A PDF needs at least one page."); return
+        r = run_box(DeleteBox(self, self.here(), ranges, self.picked_pages(), self.view.cur))
+        if not r: return
+        ns = r["ns"]
+        if r["s"]:
+            f = self.ask_save("Save the pages", f"{self.stem()} pages {say(ns)}.pdf", PDFS)
+            if not f: return
+            write_file(f if f.lower().endswith(".pdf") else f+".pdf", self.pdf.extract(ns))
         self.pdf.delete_pages(ns); self.say(f"Deleted {len(ns)} page{'s' if len(ns) > 1 else ''}. Undo brings {'them' if len(ns) > 1 else 'it'} back.")
     def c_extract(self):
-        ns, r = self.ask_pages("Extract pages", "Extract", "The pages are saved as a new file.", [("d", "Also delete them from this file", "check"), ("s", "Save each page as its own file", "check")])
-        if not ns: return
-        f = self.ask_save("Save the extracted pages", f"{self.stem()} pages {say(ns)}.pdf", PDFS)
-        if not f: return
-        if r["s"]:
-            for n in ns: write_file(f"{os.path.splitext(f)[0]} - page {n+1}.pdf", self.pdf.extract([n]))
-        else: write_file(f, self.pdf.extract(ns))
-        if r["d"]: self.pdf.delete_pages(ns) if len(ns) < len(self.pdf) else self.say("The pages were saved, but not deleted, because a PDF needs at least one page.")
-        else: self.say("Pages saved."); 
-        if not r["s"]: self.open_path(f)
-    def c_split(self):
-        r = form(self, "Split file", [("h", "How", "choice", "n", [("n", "Every so many pages"), ("b", "At each top bookmark"), ("r", "By page ranges")]), ("n", "Pages in each file", "int", 1, (1, 9999)), ("r", "Ranges, comma between", "text", "", "1-4, 5-9, 10-end")], "Split")
+        r = run_box(ExtractBox(self, self.here(), ranges, self.picked_pages(), self.view.cur, self.stem()))
         if not r: return
-        N = len(self.pdf); toc = [x for x in self.pdf.doc.get_toc() if x[0] == 1 and x[2] > 0]
-        if r["h"] == "n": L = [(f"part {i//r['n']+1}", list(range(i, min(N, i+r["n"])))) for i in range(0, N, r["n"])]
-        elif r["h"] == "b":
-            if not toc: self.say("This file has no bookmarks."); return
-            L = [(re.sub(r'[\\/:*?"<>|]', " ", t[1])[:60], list(range(t[2]-1, max(t[2], toc[i+1][2]-1) if i+1 < len(toc) else N))) for i, t in enumerate(toc)]
-        else:
-            L = [(f"pages {p.strip()}", ranges(p, N)) for p in r["r"].split(",") if p.strip()]
-            if not L or any(not x[1] for x in L): self.say("Those page ranges could not be read."); return
-        d = QFileDialog.getExistingDirectory(self, "Choose a folder for the new files", self.folder())
-        if d: self.busy(lambda: [write_file(os.path.join(d, f"{self.stem()} - {i+1:02d} {t}.pdf"), self.pdf.extract(ns)) for i, (t, ns) in enumerate(L)]); self.say(f"Made {len(L)} files.")
+        L, ns, pdf = r["files"], r["ns"], self.pdf; made = None
+        if r["as"] == "tab": q = Pdf(data=pdf.extract(ns, r["c"], r["t"]), name=L[0][0]); q.dirty = True
+        elif r["as"] == "one":
+            made = self.ask_save("Save the extracted pages", L[0][0], PDFS)
+            if not made: return
+            made = made if made.lower().endswith(".pdf") else made+".pdf"; write_file(made, pdf.extract(ns, r["c"], r["t"]))
+        elif not self.write_files(L, r["c"], r["t"]): return
+        if r["d"]: pdf.delete_pages(ns)
+        if r["as"] == "tab": self.add_doc(q); self.sync()
+        elif made and r["o"]: self.open_path(made)
+        self.say("Opened in a new tab. Save to keep it." if r["as"] == "tab" else f"Saved {len(L)} new file{'s' if len(L) > 1 else ''}.")
+    def c_split(self):
+        r = run_box(SplitBox(self, self.here(), ranges, self.view.cur, self.stem()))
+        if not r: return
+        d = self.write_files(r["files"], r["c"])
+        if d: r["o"] and QDesktopServices.openUrl(QUrl.fromLocalFile(d)); self.say(f"Made {len(r['files'])} file{'s' if len(r['files']) > 1 else ''}.")
     def c_reppages(self):
-        f = QFileDialog.getOpenFileName(self, "Take the new page from", self.folder(), PDFS)[0]
+        f = QFileDialog.getOpenFileName(self, "Take the new pages from", self.folder(), PDFS)[0]
         if not f: return
         s = fitz.open(f)
         if s.needs_pass: raise Locked()
-        r = form(self, "Replace page", [("n", "Replace page", "int", self.view.cur+1, (1, len(self.pdf))), ("m", f"With page (of {len(s)})", "int", 1, (1, len(s)))], "Replace"); r and self.pdf.replace(r["n"]-1, s, r["m"]-1)
+        r = run_box(ReplaceBox(self, self.here(), Source(s, os.path.basename(f)), ranges, self.picked_pages(), self.view.cur))
+        if r: ns = ranges(r["n"], len(self.pdf)); self.pdf.replace_pages(ns, s, r["ns"], r["k"], r["t"]); self.view.go(ns[0]); self.say(f"Replaced {len(ns)} page{'s' if len(ns) > 1 else ''}.")
     def c_duplicate(self): self.pdf.duplicate(self.picked_pages())
     def c_movepages(self):
-        ns, r = self.ask_pages("Move pages", "Move", "You can also drag pages in the Pages sidebar.", [("a", "To after page", "int", len(self.pdf), (0, len(self.pdf)))]); ns and self.pdf.move_pages(ns, r["a"])
+        r = run_box(MoveBox(self, self.here(), ranges, self.picked_pages(), self.view.cur))
+        if r: new = self.pdf.move_pages(r["ns"], r["at"]); self.view.go(new[0]); self.view.set_fit(self.view.fit)
     def c_reverse(self): self.pdf.order_pages(list(range(len(self.pdf)))[::-1])
     def c_rotL(self): self.pdf.rotate(self.picked_pages(), -90)
     def c_rotR(self): self.pdf.rotate(self.picked_pages(), 90)
@@ -1264,7 +1274,7 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
             finish()
         q.finished.connect(end); q.errorOccurred.connect(lambda e: end()); q.start("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps, lst])
     def c_combine(self):
-        b = OrderBox(self, "Combine files", [self.pdf.path] if self.pdf and self.pdf.path else [], ANY)
+        b = CombineBox(self, "Combine files", [self.pdf.path] if self.pdf and self.pdf.path else [], ANY)
         if not b.exec() or not b.files(): return
         def done(L):
             out = fitz.open(); toc = []

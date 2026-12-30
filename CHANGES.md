@@ -5,6 +5,10 @@
 - Drag pages in the Pages sidebar to rearrange them. A blue line shows where the page will land. Hold Ctrl or Shift to choose several and move them together, and press Ctrl+Z to put them back.
 - The Pages sidebar scrolls one page for each turn of the wheel. You can choose more in Settings.
 - A Settings tab gathers everything you can change: colors, how files open, scrolling, markups, drawing, spelling, recovery copies, signing and updates.
+- Extract, Split, Insert, Replace, Delete and Move show the pages first. Use the arrows to go through the chosen pages, tick pages in the row below to add or remove them, and click the page to look closer.
+- Extract can save one file, a file for each page or every few pages, or open a new tab. It can also turn the pages and leave markups out.
+- Split can cut at the pages you choose, and you can rename the new files first. Replace shows the old and new pages side by side, and can swap several at once.
+- Combine files shows the pages of each file in the list.
 - New choices include opening the files from last time, a wheel that zooms like in a CAD program, and larger or smaller page pictures.
 
 ## 1.6.0
