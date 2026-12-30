@@ -44,17 +44,17 @@ try: sign.sign(pdf,sign.load(O+'/me.pfx','pw1234'),box=(50,60,250,120),clock=sig
 except Exception as x: e=x
 ok('no timestamp service is noticed',e is not None and sign.no_time(e),repr(e))
 if WIN:
-    ps=lambda c:subprocess.run(['powershell','-NoProfile','-Command',c],capture_output=True,text=True); run=lambda *a:subprocess.run(a,capture_output=True,text=True)
+    run=lambda *a:subprocess.run(a,capture_output=True,text=True)
     p384=issue('Curve Signer',mid,key=ec.generate_private_key(ec.SECP384R1()),eku=MAIL,crl='mid.crl'); csp=issue('Older Signer',mid,eku=MAIL,crl='mid.crl')
-    for c,n in ((hugh,'pat'),(p384,'curve')): q=ps(f"Import-PfxCertificate -FilePath '{pfx(c,n)}' -CertStoreLocation Cert:\\CurrentUser\\My -Password (ConvertTo-SecureString pw1234 -AsPlainText -Force)"); q.returncode and print(q.stderr[-400:])
-    q=run('certutil','-user','-p','pw1234','-csp','Microsoft Enhanced RSA and AES Cryptographic Provider','-importpfx','My',pfx(csp,'csp'),'NoRoot'); q.returncode and print(q.stdout[-400:])
-    own={o['name'].replace(' '+tag,''):o for o in sign.windows_ids()}; ok('Windows certificates are listed',{'Pat Signer','Curve Signer','Older Signer'}<=set(own),list(own))
-    for n in ('Pat Signer','Curve Signer','Older Signer'):
+    said=[]
+    for c,n,by in ((hugh,'pat','Microsoft Software Key Storage Provider'),(p384,'curve','Microsoft Software Key Storage Provider'),(csp,'csp','Microsoft Enhanced RSA and AES Cryptographic Provider')): q=run('certutil','-user','-p','pw1234','-csp',by,'-importpfx','My',pfx(c,n),'NoRoot'); said.append((n,q.returncode,q.stdout[-160:]))
+    own={o['name'].replace(' '+tag,''):o for o in sign.windows_ids()}; ok('Windows certificates are listed',{'Pat Signer','Curve Signer','Older Signer'}<=set(own),(list(own),len(wincert.mine()),said))
+    for n in [k for k in ('Pat Signer','Curve Signer','Older Signer') if k in own]:
         b=sign.sign(pdf,sign.windows_signer(own[n]['der']),box=(50,60,250,120)); r=look(b); ok('signs with Windows: '+n,r['ok'] and r['state']=='good' and tag in r['name'],r['text'])
     ok('and asked whether it was cancelled','could not be checked' not in r['text'],r['text']); r=look(signed(lost)); ok('a cancelled ID shows as bad',r['state']=='bad' and 'cancelled' in r['text'],r['text'])
     b=None
     for _ in range(3):
-        try: b=sign.sign(pdf,sign.windows_signer(own['Pat Signer']['der']),box=(50,60,250,120),clock=sign.timestamper()); break
+        try: b=sign.sign(pdf,sign.windows_signer(next(iter(own.values()))['der']),box=(50,60,250,120),clock=sign.timestamper()); break
         except Exception as x: print('try again',repr(x)); wait(3000)
     r=look(b) if b else {}; ok('the real timestamp service, confirmed by Windows',r.get('timed') and 'DigiCert' in r['text'],r.get('text')); empty=sign.Trust(O+'/none'); ok('Windows does not know our test authority',not look(A,empty)['trusted'])
     q=run('certutil','-f','-addstore','Root',O+'/r.pem'); r=look(A,empty); ok('an authority trusted in Windows counts',r['state']=='good',(r['text'],q.returncode)); run('certutil','-delstore','Root',root[0].serial_number.to_bytes(20,'big').hex())
