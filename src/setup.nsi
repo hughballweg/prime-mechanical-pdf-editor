@@ -13,12 +13,12 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 ManifestDPIAware true
 BrandingText " "
-VIProductVersion "1.5.0.0"
+VIProductVersion "1.6.0.0"
 VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "FileDescription" "${NAME} setup"
 VIAddVersionKey "CompanyName" "Prime Mechanical"
 VIAddVersionKey "LegalCopyright" "Prime Mechanical"
-VIAddVersionKey "FileVersion" "1.5.0"
+VIAddVersionKey "FileVersion" "1.6.0"
 !define MUI_ICON "prime.ico"
 !define MUI_UNICON "prime.ico"
 !define MUI_HEADERIMAGE
@@ -31,13 +31,51 @@ VIAddVersionKey "FileVersion" "1.5.0"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${NAME}"
 !define MUI_FINISHPAGE_TITLE "Ready to use"
 !define MUI_FINISHPAGE_TEXT "${NAME} is installed.$\r$\n$\r$\nTo open PDFs with it every time: right-click a PDF, choose Open with, Choose another app, pick ${NAME}, then Always."
+!define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+
+; The program starts this file with /UPDATE: no questions, wait for the program to close, then open it again
+Var Update
+Function .onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  IfErrors +2
+  StrCpy $Update 1
+FunctionEnd
+Function Skip
+  StrCmp $Update 1 0 +2
+  Abort
+FunctionEnd
+Function Wait
+  StrCmp $Update 1 0 done
+  DetailPrint "Waiting for the program to close"
+  StrCpy $1 0
+  again:
+  IfFileExists "$INSTDIR\python\pythonw.exe" 0 done
+  ClearErrors
+  FileOpen $0 "$INSTDIR\python\pythonw.exe" a
+  IfErrors 0 free
+  IntOp $1 $1 + 1
+  IntCmp $1 120 done 0 done
+  Sleep 500
+  Goto again
+  free:
+  FileClose $0
+  done:
+FunctionEnd
+Function .onInstSuccess
+  StrCmp $Update 1 0 +2
+  Exec '"$INSTDIR\${EXE}"'
+FunctionEnd
 
 !macro CLOSED UN
 Function ${UN}Closed
@@ -57,6 +95,7 @@ FunctionEnd
 !insertmacro CLOSED "un."
 
 Section
+  Call Wait
   Call Closed
   RMDir /r "$INSTDIR\python"
   RMDir /r "$INSTDIR\app"
@@ -78,7 +117,7 @@ Section
   WriteRegStr HKCU "Software\PrimeMechanical\PDFEditor\Capabilities\FileAssociations" ".pdf" "PrimeMechanical.pdf"
   WriteRegStr HKCU "Software\RegisteredApplications" "${NAME}" "Software\PrimeMechanical\PDFEditor\Capabilities"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${NAME}"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.5.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.6.0"
   WriteRegStr HKCU "${KEY}" "Publisher" "Prime Mechanical"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"

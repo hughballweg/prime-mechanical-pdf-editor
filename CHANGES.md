@@ -1,5 +1,10 @@
 # What's new
 
+## 1.6.0
+
+- The program updates itself. It looks for a new version when it starts, downloads it while you work, and shows an Update button. Press it to see what's new and install it. The program opens again with your files.
+- "Check for updates" in the Help menu looks right away. Automatic updates can be turned off in Settings.
+
 ## 1.5.0
 
 - Sign with a certificate on a smart card or USB token, or with one installed in Windows. Windows asks for the PIN, and the key never leaves the card.

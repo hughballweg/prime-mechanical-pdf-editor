@@ -12,6 +12,7 @@ from .frame import WIN, Frame
 from .icons import icon, logo
 from . import spell
 from .tabs import Tabs
+from .update import Updater
 from .look import CARD, Cards, Float, FontBox, face, rounded, sheet, tint_title
 
 APP = "Prime Mechanical PDF Editor"
@@ -121,6 +122,7 @@ class Window(QMainWindow):
         for name, items in TOOLS.items(): b = QToolButton(objectName="mode"); b.setText(name); b.setCheckable(True); b.setAutoExclusive(True); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(lambda _=0, n=name: self.show_tab(n)); b.setFixedHeight(54); mh.addWidget(b); self.tabs[name] = b; self.stack.addWidget(Rail(self, items))
         h.addStretch(1); self.b_undo, self.b_redo = white("undo", "Undo (Ctrl+Z)", lambda: self.run("undo")), white("redo", "Redo (Ctrl+Y)", lambda: self.run("redo")); self.b_find = white("find", "Find in this PDF (Ctrl+F)", lambda: self.show_find(self.finder.isHidden())); self.b_print = white("print", "Print (Ctrl+P)", lambda: self.run("print")); self.railb = {}; self.b_panel = white("panel", "Show or hide the left panel", lambda: self.show_panel(self.key(), True)); self.b_side = white("side", "Show or hide comments", lambda: self.show_panel("marks", True)); self.b_gear = white("gear", "Settings and colors", lambda: self.run("settings")); hb = white("help", "Help", lambda: self.drop(hb, "help", True))
         for b in (self.b_undo, self.b_redo, self.b_find, self.b_print, self.b_panel, self.b_side, self.b_gear, hb): h.addWidget(b)
+        self.b_new = QPushButton("Update", objectName="newer"); self.b_new.setFixedHeight(32); self.b_new.setFocusPolicy(Qt.NoFocus); self.b_new.setCursor(Qt.PointingHandCursor); self.b_new.clicked.connect(self.c_update); h.addSpacing(6); h.addWidget(self.b_new); self.b_new.hide()
         h.addSpacing(6); g = QHBoxLayout(); g.setSpacing(0); self.b_save = QPushButton("Save", objectName="save"); self.b_save.setToolTip("Save (Ctrl+S)"); self.b_save.setFocusPolicy(Qt.NoFocus); self.b_save.setFixedSize(72, 36); self.b_save.clicked.connect(lambda: self.run("save")); self.b_more = QToolButton(objectName="more"); self.dye(lambda: self.b_more.setIcon(icon("down", 18, "onsave"))); self.b_more.setIconSize(QSize(18, 18)); self.b_more.setFixedHeight(36); self.b_more.setToolTip("More ways to save"); self.b_more.setFocusPolicy(Qt.NoFocus); self.b_more.clicked.connect(lambda: self.drop(self.b_more, "save", True)); g.addWidget(self.b_save); g.addWidget(self.b_more); h.addLayout(g); v.addWidget(top)
         if self.win: h.addSpacing(10); [(b.setFixedHeight(53), h.addWidget(b, 0, Qt.AlignTop)) for b in (self.win.min, self.win.max, self.win.shut)]; self.win.bars.append(top)
         # tools down the left, then the open files, panels and page
@@ -235,7 +237,7 @@ class Window(QMainWindow):
         try: return f(*a)
         finally: QApplication.restoreOverrideCursor()
     def run(self, c):
-        need = c.split(":")[0] not in ("open", "new", "fromfiles", "fromclip", "combine", "sample", "keys", "settings", "about", "full", "compare", "formsheet", "trusted", "quit")
+        need = c.split(":")[0] not in ("open", "new", "fromfiles", "fromclip", "combine", "sample", "keys", "settings", "about", "full", "compare", "formsheet", "trusted", "update", "quit")
         if need and not self.doc: self.say("Open a PDF first."); return
         if self.view: self.view.finish_edit(); self.view.close_field()
         try:
@@ -479,7 +481,8 @@ class Window(QMainWindow):
     def c_close(self): self.close_doc(self.bar.currentIndex())
     def c_quit(self):
         for w in list(self.ALL):
-            if not w.close(): return
+            if not w.close(): return False
+        return True
     closing = False
     def closeEvent(self, e):
         self.closing = True
@@ -525,7 +528,7 @@ class Window(QMainWindow):
         elif k == "new": add("open", "Open a PDF", "open", "Ctrl+O"); add("new", "New blank PDF", "new", "Ctrl+N"); add("frompdf", "Make a PDF from files", "fromfiles"); add("merge", "Combine files", "combine")
         elif k == "save": 
             for it in (("save", "Save as", "saveas"), ("lock", "Save a protected copy", "password"), ("shrink", "Reduce file size", "shrink"), None, ("word", "Export to Word", "to:word"), ("excel", "Export to Excel", "to:excel"), ("ppt", "Export to PowerPoint", "to:ppt"), ("pics", "Export to pictures", "to:images"), ("txt", "Export to text", "to:text"), None, ("mail", "Email this file", "mail")): m.addSeparator() if it is None else add(*it)
-        elif k == "help": add("info", "Shortcuts", "keys"); add("length", "Sample file", "sample"); add("gear", "Settings", "settings"); m.addSeparator(); add("info", "About", "about")
+        elif k == "help": add("info", "Shortcuts", "keys"); add("length", "Sample file", "sample"); add("gear", "Settings", "settings"); m.addSeparator(); add("update", "Check for updates", "update"); add("info", "About", "about")
         elif k == "view": [add(ic, t, "v:"+ic) for ic, t in (("one", "Single page"), ("scroll", "Scrolling"), ("two", "Two pages"), ("twoscroll", "Two pages, scrolling"))]
         elif k == "insert": add("new", "Blank page", "insblank"); add("insert", "Pages from a file", "insfile"); add("image", "A picture as a page", "insfile")
         elif k == "crop": add("crop", "Crop by dragging a box", "t:crop"); add("reset", "Remove crop", "uncrop")
@@ -1285,12 +1288,37 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
         self.showNormal(); getattr(self, "was_big", False) and (self.win.fill() if self.win else self.showMaximized())
     def c_settings(self):
         r = self.settings_box()
-        if r: self.cfg.update(name=r["n"].strip(), stay=r["s"], spell=r["w"], caps=r["c"], tsa=(r["z"] or "").strip() if re.match(r"https?://", (r["z"] or "").strip()) else ""); self.stay.setChecked(r["s"]); r["x"] and self.cfg["signs"].clear(); r["y"] and self.cfg["styles"].clear(); self.save_cfg(); spell.S.setup(self.home, r["w"], r["c"]); spell.refresh(); self.doc and (self.view.caches.clear(), self.view.viewport().update()); self.sync()
+        if r: self.cfg.update(name=r["n"].strip(), stay=r["s"], spell=r["w"], caps=r["c"], updates=r["v"], tsa=(r["z"] or "").strip() if re.match(r"https?://", (r["z"] or "").strip()) else ""); self.stay.setChecked(r["s"]); r["x"] and self.cfg["signs"].clear(); r["y"] and self.cfg["styles"].clear(); self.save_cfg(); spell.S.setup(self.home, r["w"], r["c"]); spell.refresh(); self.doc and (self.view.caches.clear(), self.view.viewport().update()); self.sync()
     def settings_box(self):
         was = self.cfg.get("theme", "blue")
         def pick(k): self.cfg["theme"] = k; [w.recolor() for w in self.ALL]
-        r = settings(self, was, pick, [("n", "Your name on markups", "text", self.author()), ("s", "Stay on a tool after each markup", "check", self.cfg["stay"]), ("w", "Check spelling as I type", "check", self.cfg.get("spell", True)), ("c", "Skip words in capital letters", "check", self.cfg.get("caps", False)), ("z", "Timestamp service for signatures", "text", self.cfg.get("tsa", ""), "http://timestamp.digicert.com"), ("x", "Forget my saved signature and initials", "check", False), ("y", "Go back to the original markup colors and sizes", "check", False)])
+        r = settings(self, was, pick, [("n", "Your name on markups", "text", self.author()), ("s", "Stay on a tool after each markup", "check", self.cfg["stay"]), ("w", "Check spelling as I type", "check", self.cfg.get("spell", True)), ("c", "Skip words in capital letters", "check", self.cfg.get("caps", False)), ("z", "Timestamp service for signatures", "text", self.cfg.get("tsa", ""), "http://timestamp.digicert.com"), ("v", "Get new versions automatically", "check", self.cfg.get("updates", True)), ("x", "Forget my saved signature and initials", "check", False), ("y", "Go back to the original markup colors and sizes", "check", False)])
         if not r and self.cfg.get("theme", "blue") != was: pick(was)
         return r
     def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, D edit object, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen. Hold the middle mouse button to move the page. Drag a tab out of its row for a second window, or onto another window to put it there.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
+    # new versions: one updater serves every window
+    up = None
+    @classmethod
+    def start_updates(cls, home):
+        cls.up = u = Updater(home); u.tidy(); u.changed.connect(lambda: [w.newer() for w in cls.ALL]); u.said.connect(lambda t: cls.front().say(t, 7000)); return u
+    def newer(self):
+        u = self.up; on = bool(u and u.state == "ready"); first = on and self.b_new.isHidden(); self.b_new.setVisible(on)
+        if first: self.b_new.setToolTip(f"Version {u.o['version']} is ready to install"); self is self.front() and self.say(f"Version {u.o['version']} is ready. Press Update when it suits you.", 8000)
+    def c_update(self):
+        u = Window.up or self.start_updates(self.home)
+        if u.state != "ready": u.look(True); return
+        o = u.o; text = "\n\n".join(o["notes"][:8]) or "This version has small improvements."
+        if form(self, f"Update to version {o['version']}", [], "Update now", text+"\n\nThe program closes, updates itself and opens again with the files you have open. It asks about unsaved work first.", no="Later", ask=True) is None: return
+        files = [{"path": d.pdf.path, "page": d.view.cur} for w in self.ALL for d in (w.body.widget(i) for i in range(1, w.body.count())) if d.pdf.path]
+        u.keep(files); self.save_cfg()
+        if not self.c_quit(): u.forget(); return
+        try: u.install()
+        except OSError as e: self.log(e); u.forget(); QMessageBox.warning(None, APP, "The update could not be started. Open the program again and try once more.")
+    def reopen(self):
+        """After an update: the files that were open, on the same pages."""
+        for p, n in self.up.kept():
+            self.open_path(p); d = self.doc
+            if d and d.pdf.path and os.path.normcase(d.pdf.path) == os.path.normcase(os.path.abspath(p)): QTimer.singleShot(50, lambda v=d.view, n=n: v.go(n))
+        if self.cfg.get("ver") and self.cfg["ver"] != __version__: self.say(f"The program was updated to version {__version__}.")
+        if self.cfg.get("ver") != __version__: self.cfg["ver"] = __version__; self.save_cfg()
     def c_about(self): tell(self, "About", f"<img src='{ROOT}/logo.png' width=300>\n\n{APP}\nVersion {__version__}\n\nWritten in Python. Your files stay on this PC.\n\nIt uses PyMuPDF and MuPDF (AGPL 3), Tesseract, Qt and PySide6 (LGPL 3), pyHanko, the SCOWL word list, fonts from Google Fonts (OFL and Apache) and other open source parts. Their licenses, and this program's own source code, are in the folder where the program is installed.")

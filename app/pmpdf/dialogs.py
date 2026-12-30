@@ -46,7 +46,7 @@ class ThemeGrid(QWidget):
 def settings(parent, now, pick, fields): return form(parent, "Settings", fields, "Save", top=("Colors", ThemeGrid(now, pick)))
 
 
-def form(parent, title, fields, ok="OK", text="", check=None, top=None, no="Cancel"):
+def form(parent, title, fields, ok="OK", text="", check=None, top=None, no="Cancel", ask=False):
     """fields: [(key, label, kind, value, extra)]. Returns {key: value} or None when cancelled."""
     d = QDialog(parent); d.setWindowTitle(title); d.setMinimumWidth(690 if top else 460); v = QVBoxLayout(d); v.setContentsMargins(26, 22, 26, 22); v.setSpacing(14); v.addWidget(QLabel(title, objectName="big"))
     if text: l = QLabel(text.replace("\n", "<br>") if text.startswith("<img") else text); l.setWordWrap(True); l.setObjectName("dim"); v.addWidget(l)
@@ -68,7 +68,7 @@ def form(parent, title, fields, ok="OK", text="", check=None, top=None, no="Canc
         else: w = QLabel(str(val)); w.setWordWrap(True); w.setTextInteractionFlags(Qt.TextSelectableByMouse); g = lambda: None
         if kind == "long" or kind == "text" and not PLAIN.search(label): watch(w)
         f.addRow(label, w); get[key] = g; ws[key] = w
-    err = QLabel(); err.setStyleSheet("color:#c43a22"); err.setWordWrap(True); err.hide(); v.addWidget(err); bb = QDialogButtonBox(); b = bb.addButton(ok, QDialogButtonBox.AcceptRole); b.setObjectName("primary"); b.setDefault(True); fields and ok != "Close" and bb.addButton(no, QDialogButtonBox.RejectRole); v.addWidget(bb)
+    err = QLabel(); err.setStyleSheet("color:#c43a22"); err.setWordWrap(True); err.hide(); v.addWidget(err); bb = QDialogButtonBox(); b = bb.addButton(ok, QDialogButtonBox.AcceptRole); b.setObjectName("primary"); b.setDefault(True); (fields or ask) and ok != "Close" and bb.addButton(no, QDialogButtonBox.RejectRole); v.addWidget(bb)
     def go():
         m = check({k: g() for k, g in get.items()}) if check else None
         if m: err.setText(m); err.show()

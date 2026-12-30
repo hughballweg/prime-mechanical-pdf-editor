@@ -49,7 +49,7 @@ jobs:
           "PM_INSTALLED=$d" >> $env:GITHUB_ENV; "PM_QTTEST=$pwd\got\qttest" >> $env:GITHUB_ENV; "PYTHONIOENCODING=utf-8" >> $env:GITHUB_ENV
           New-Item -ItemType Directory -Force "\tmp\w\ui" > $null
       - name: Every check on the installed program
-        run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_engine t_ui1 t_ui2 t_ui3 t_ui4 t_ui5 t_ui6 t_sign; exit $LASTEXITCODE'
+        run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_engine t_ui1 t_ui2 t_ui3 t_ui4 t_ui5 t_ui6 t_sign t_update; exit $LASTEXITCODE'
       - name: The window's buttons, with a real mouse
         if: always()
         run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_frame; exit $LASTEXITCODE'
@@ -58,6 +58,16 @@ jobs:
         run: |
           $p = Start-Process "$env:PM_INSTALLED\Prime Mechanical PDF Editor.exe" -PassThru; Start-Sleep 12
           $r = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object MainWindowTitle; if (!$r) { throw "no window" }; "::notice title=start::Window: $($r.MainWindowTitle)"; $r | Stop-Process
+      - name: A whole update, from the button to the program open again
+        run: |
+          $d = $env:PM_INSTALLED; $was = (Get-Item "$d\app\main.py").CreationTimeUtc; $env:NO_PROXY = "127.0.0.1"
+          $s = Start-Process python -ArgumentList 't_realupdate.py serve "got/Installer/Prime Mechanical PDF Editor Setup.exe"' -PassThru -WindowStyle Hidden; Start-Sleep 5
+          $p = Start-Process "$d\python\pythonw.exe" -ArgumentList "t_realupdate.py drive" -PassThru
+          if (!$p.WaitForExit(90000)) { throw "the program did not close for the update" }
+          $r = $null; foreach ($i in 1..90) { Start-Sleep 2; $r = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowTitle -like "*q.pdf*" }; if ($r) { break } }
+          Stop-Process $s; if (!$r) { throw "the program did not open again with its file" }
+          if ((Get-Item "$d\app\main.py").CreationTimeUtc -le $was) { throw "nothing was installed" }
+          "::notice title=update::Updated and open again: $($r.MainWindowTitle)"; $r | Stop-Process
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: Pictures from Windows, path: '\tmp\s_*.png', if-no-files-found: warn, retention-days: 14 }
