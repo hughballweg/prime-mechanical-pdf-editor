@@ -11,7 +11,7 @@ def drag(a, b, n=12, after=.12):
     to(*a); nap(.05); U.mouse_event(2, 0, 0, 0, 0); nap(.06)
     for i in range(1, n+1): to(a[0]+(b[0]-a[0])*i/n, a[1]+(b[1]-a[1])*i/n)
     U.mouse_event(4, 0, 0, 0, 0); nap(after)
-calls = []
+calls = []; tidied = [time.time()]; worst = [0]
 def gui(f):
     """Run on the window's own thread and wait for the answer."""
     box = []; calls.append((f, box)); t = time.time()
@@ -20,6 +20,7 @@ def gui(f):
     if isinstance(box[0], Exception): raise box[0]
     return box[0]
 def pump():
+    if time.time()-tidied[0] > 4: tidied[0] = time.time(); gc.collect()   # as main.py does: only on this thread
     beat[0] = time.time()
     while calls:
         f, box = calls.pop(0)
@@ -39,10 +40,23 @@ def watch():
     me = threading.main_thread().ident
     while not done:
         nap(.05); g = time.time()-beat[0]
+        if stage_[0].startswith('held'): worst[0] = max(worst[0], g)
         if g > .35:
             f = sys._current_frames().get(me); at = [f'{os.path.basename(x.filename)}:{x.lineno} {x.name}' for x in traceback.extract_stack(f)][-7:]; k = (stage_[0], ' < '.join(at[::-1])); slow[k] = max(slow.get(k, 0), g)
+def carried(o, name, start, steps, v=None):
+    """Holds the window with the mouse the whole way, onto a screen with another scaling and back, and times the longest silence."""
+    h = spot(o)[0]; to(*start); nap(.05); worst[0] = 0; U.mouse_event(2, 0, 0, 0, 0); nap(.1); stage_[0] = 'held '+name
+    for i, (x, y) in enumerate(steps):
+        to(x, y); nap(.03)
+        if v and i in v: dpi(h, v[i])
+    t = time.time(); gui(lambda: 0); worst[0] = max(worst[0], time.time()-t); stage_[0] = name+' let go'; U.mouse_event(4, 0, 0, 0, 0); nap(1.5); print('LONGEST SILENCE', name, round(worst[0], 2), 's', flush=True); return worst[0]
 def work():
     try:
+        a = gui(lambda: Window.ALL[0]); h, e, t, n = spot(a); drag(t, (t[0]+300, t[1]+300), 14, .8); b = gui(lambda: Window.ALL[1]); gui(lambda: (b.setGeometry(60, 40, 1250, 700), b.raise_(), b.activateWindow()) and 0); nap(1.5); L = []
+        h, e, t, n = spot(b); walk = [(e[0]+i*4, e[1]+i*3) for i in range(60)]; L.append(carried(b, 'plain move', e, walk)); gui(lambda: b.setGeometry(60, 40, 1250, 700)); nap(1)
+        h, e, t, n = spot(b); walk = [(e[0]+i*4, e[1]+i*3) for i in range(60)]; L.append(carried(b, 'between screens', e, walk, {10: 144, 25: 96, 40: 144, 55: 96})); gui(lambda: b.setGeometry(60, 40, 1250, 700)); nap(1)
+        for size in (None, 1.5): gui(lambda: b.cfg.update(bar_size=size)); r = rect(h); p = (r[2]-3, (r[1]+r[3])/2); L.append(carried(b, f'made wider, toolbar size {size}', p, [(p[0]+i*9, p[1]) for i in range(60)])); print('width', rect(h)[2]-rect(h)[0], 'u', gui(lambda: b.u)); gui(lambda: b.setGeometry(60, 40, 1250, 700)); nap(1)
+        gui(lambda: b.cfg.update(bar_size=None) or 0); ok('the window keeps up with the mouse', max(L) < .6, L); gui(lambda: (b.send_doc(b.doc, a, 1), a.setGeometry(40, 30, 1250, 700)) and 0); nap(.5); gui(lambda: len(Window.ALL) > 1 and b.close() and 0)
         for turn in range(int(os.environ.get('TURNS', '4'))):
             stage_[0] = f'{turn} tab out'; a = gui(lambda: Window.ALL[0]); gui(lambda: (a.raise_(), a.activateWindow())); h, e, t, n = spot(a); print(turn, 'files', n-1, 'windows', gui(lambda: len(Window.ALL)), flush=True)
             drag(t, (t[0]+R.randint(120, 400), t[1]+R.randint(250, 420)), 14, .5); two = gui(lambda: len(Window.ALL))

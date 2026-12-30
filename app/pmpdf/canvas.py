@@ -120,14 +120,16 @@ class View(QAbstractScrollArea):
         except Exception: return None
     def things(self, n): return self.cache("o", n, lambda n: self.app.busy(self.pdf.layout, n))
     def _tile(self, key):
-        n, z, i, j = key; f = z*UNIT*self.dpr(); w, h = self.pdf.size(n); clip = fitz.IRect(i*TILE, j*TILE, min(math.ceil(w*f), (i+1)*TILE), min(math.ceil(h*f), (j+1)*TILE))
+        n, z, i, j = key; f = z*UNIT;  # z holds the screen's scaling too, so a page moved to another screen is drawn again
+         w, h = self.pdf.size(n); clip = fitz.IRect(i*TILE, j*TILE, min(math.ceil(w*f), (i+1)*TILE), min(math.ceil(h*f), (j+1)*TILE))
         if clip.is_empty: return QPixmap(1, 1)
         pm = self.list(n).get_pixmap(matrix=fitz.Matrix(f, f), clip=fitz.Rect(clip.x0/f, clip.y0/f, clip.x1/f, clip.y1/f), alpha=0); im = QImage(pm.samples, pm.width, pm.height, pm.stride, QImage.Format_RGB888).copy(); return QPixmap.fromImage(im)
     def _work(self):
+        if type(self.app).moving: return   # the window is being dragged: pages are drawn when it is let go
         t = time.time()
         while self.queue and time.time()-t < .025:
             k = self.queue.pop(0)
-            if self.tiles.get(k, (None,))[0] == self.pdf.rev or k[1] != round(self.z, 5): continue
+            if self.tiles.get(k, (None,))[0] == self.pdf.rev or k[1] != round(self.z*self.dpr(), 5): continue
             try: self.tiles[k] = (self.pdf.rev, self._tile(k), time.time())
             except Exception: self.tiles[k] = (self.pdf.rev, QPixmap(1, 1), time.time())
         if len(self.tiles) > 220:
@@ -135,7 +137,7 @@ class View(QAbstractScrollArea):
         self.viewport().update()
         if self.queue: self.timer.start(0)
     def paintEvent(self, e):
-        q = QPainter(self.viewport()); q.fillRect(self.viewport().rect(), QColor(theme.C["desk"])); d = self.dpr(); z = round(self.z, 5); self.queue = []; v = QRectF(self.viewport().rect()); shown = self.shown()
+        q = QPainter(self.viewport()); q.fillRect(self.viewport().rect(), QColor(theme.C["desk"])); d = self.dpr(); z = round(self.z*d, 5); self.queue = []; v = QRectF(self.viewport().rect()); shown = self.shown()
         for n in shown:
             r = self.rect(n); [q.fillRect(r.adjusted(-i, -i+2, i, i+2), QColor(24, 34, 66, 6)) for i in (6, 5, 4, 3, 2, 1)]; q.fillRect(r, Qt.white); vis = r.intersected(v); step = TILE/d
             old = [k for k in self.tiles if k[0] == n and k[1] != z] if any((n, z, i, j) not in self.tiles for i in range(int((vis.x()-r.x())/step), int((vis.right()-r.x())/step)+1) for j in range(int((vis.y()-r.y())/step), int((vis.bottom()-r.y())/step)+1)) else []

@@ -17,5 +17,7 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "stays" }
           New-Item -ItemType Directory -Force "\tmp\w\ui" > $null
           $env:PYTHONIOENCODING = "utf-8"; $env:QT_QPA_PLATFORM = "windows"
-          python -u t_two.py *> out.txt; $c = $LASTEXITCODE; Get-Content out.txt -Tail 150
+          git fetch -q --depth 1 origin main; git worktree add -q old origin/main; Copy-Item t_two.py old\
+          Push-Location old; $env:TURNS = 0; python -u t_two.py *> ..\old.txt; Pop-Location; $o = (Get-Content old.txt -Tail 30 | Out-String).Replace("%","%25").Replace("`r","").Replace("`n","%0A"); "::notice title=BEFORE::$($o.Substring([Math]::Max(0,$o.Length-3900)))"
+          $env:TURNS = 4; python -u t_two.py *> out.txt; $c = $LASTEXITCODE; Get-Content out.txt -Tail 150
           $o = (Get-Content out.txt -Tail 60 | Out-String).Replace("%","%25").Replace("`r","").Replace("`n","%0A"); "::notice title=two exit $c::$($o.Substring([Math]::Max(0,$o.Length-3900)))"

@@ -13,7 +13,12 @@ def main():
     s = QLocalSocket(); s.connectToServer(name)
     if s.waitForConnected(300): s.write(("\n".join(files) or "\n").encode()); s.waitForBytesWritten(1000); s.disconnectFromServer(); return 0
     from pmpdf.window import Window
-    w = Window(); srv = QLocalServer(); srv.setSocketOptions(QLocalServer.UserAccessOption); QLocalServer.removeServer(name); srv.listen(name)
+    # Closed windows must be cleaned up here and never on a background thread, which would bring the program down
+    import faulthandler, gc; gc.disable(); tidy = QTimer(interval=4000); tidy.timeout.connect(lambda: Window.moving or gc.get_count()[0] > 700 and gc.collect(1 if gc.get_count()[2] < 10 else 2)); tidy.start()
+    w = Window()
+    try: main.crash = open(os.path.join(w.home, "crash.log"), "a", encoding="utf-8"); faulthandler.enable(main.crash)   # what was going on, if it ever stops by itself
+    except OSError: pass
+    srv = QLocalServer(); srv.setSocketOptions(QLocalServer.UserAccessOption); QLocalServer.removeServer(name); srv.listen(name)
     def take():
         c = srv.nextPendingConnection()
         def read(): w = Window.front(); [w.open_path(f) for f in bytes(c.readAll()).decode().split("\n") if f]; w.setWindowState(w.windowState() & ~w.windowState().WindowMinimized); w.raise_(); w.activateWindow()
