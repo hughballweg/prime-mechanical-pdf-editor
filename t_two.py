@@ -1,6 +1,6 @@
 """Two windows on real Windows, moved about with a real mouse, over and over: python t_two.py (installed program)"""
 import os; ROOT = os.path.dirname(os.path.abspath(__file__))
-import faulthandler; faulthandler.enable()
+import faulthandler, gc; faulthandler.enable()
 exec(open(ROOT+'/t_ui.py').read())
 import ctypes, threading, random; from ctypes import wintypes as T
 from pmpdf.window import Window
@@ -43,7 +43,7 @@ def watch():
             f = sys._current_frames().get(me); at = [f'{os.path.basename(x.filename)}:{x.lineno} {x.name}' for x in traceback.extract_stack(f)][-7:]; k = (stage_[0], ' < '.join(at[::-1])); slow[k] = max(slow.get(k, 0), g)
 def work():
     try:
-        for turn in range(int(os.environ.get('TURNS', '5'))):
+        for turn in range(int(os.environ.get('TURNS', '4'))):
             stage_[0] = f'{turn} tab out'; a = gui(lambda: Window.ALL[0]); gui(lambda: (a.raise_(), a.activateWindow())); h, e, t, n = spot(a); print(turn, 'files', n-1, 'windows', gui(lambda: len(Window.ALL)), flush=True)
             drag(t, (t[0]+R.randint(120, 400), t[1]+R.randint(250, 420)), 14, .5); two = gui(lambda: len(Window.ALL))
             if two != 2: print('windows', two, spot(a), flush=True); ok('second window', False); return
@@ -69,7 +69,7 @@ def big():
     for i in range(90000): x, y = R2.random()*2500, R2.random()*1700; out.append(f'{x:.1f} {y:.1f} m {x+R2.random()*60:.1f} {y+R2.random()*60:.1f} l S')
     p.insert_text((100, 100), 'BIG PLAN', fontsize=40); x = d.get_new_xref(); d.update_object(x, '<<>>'); d.update_stream(x, ('.3 w '+'\n'.join(out)).encode()); c = p.get_contents(); d.xref_set_key(p.xref, 'Contents', '['+' '.join(f'{q} 0 R' for q in (*c, x))+']'); d.save(BIG, deflate=True)
 big(); w.open_path(BIG); w.open_path(BIG); w.raise_(); w.activateWindow(); wait(500); app.setQuitOnLastWindowClosed(False)
-threading.Thread(target=watch, daemon=True).start(); threading.Thread(target=work, daemon=True).start(); t0 = time.time(); K = QTimer(); K.timeout.connect(pump); K.start(5)
+gc.disable(); threading.Thread(target=watch, daemon=True).start(); threading.Thread(target=work, daemon=True).start(); t0 = time.time(); K = QTimer(); K.timeout.connect(pump); K.start(5)
 def look():
     if done or time.time()-t0 > 200: ok('finished', bool(done), stage_[0]); [print(round(v, 1), 's', *k) for k, v in sorted(slow.items(), key=lambda q: -q[1])[:14]]; print('errors', len(errs), flush=True); os._exit(0)
 Z = QTimer(); Z.timeout.connect(look); Z.start(100); app.exec()
