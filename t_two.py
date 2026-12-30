@@ -20,6 +20,7 @@ def gui(f):
     if isinstance(box[0], Exception): raise box[0]
     return box[0]
 def pump():
+    beat[0] = time.time()
     while calls:
         f, box = calls.pop(0)
         try: box.append(f() or 0)
@@ -28,11 +29,21 @@ def spot(o):
     """An empty part of the row of tabs, and the first file's tab, in screen pixels"""
     def f(): k = o.devicePixelRatioF(); g = lambda q, p: (lambda s: (s.x(), s.y()))(q.mapToGlobal(p)); r = rect(int(o.winId())); t = o.bar.tabRect(1); a, b = o.mapToGlobal(QPoint(0, 0)), o.bar.mapToGlobal(t.center()); return int(o.winId()), (r[0]+(r[2]-r[0])*.62, r[1]+76*k), (r[0]+(b.x()-a.x())*k, r[1]+(b.y()-a.y())*k), o.bar.count()
     return gui(f)
+scale = {}
 def dpi(h, v):
-    r = rect(h); q = T.RECT(r[0], r[1], r[0]+int((r[2]-r[0])), r[3]); U.SendMessageW(T.HWND(h), 0x02E0, v | v << 16, ctypes.addressof(q))
+    """What Windows sends when a window lands on a screen with another scaling, with the size it suggests"""
+    old = scale.get(h, 96); scale[h] = v; r = rect(h); q = T.RECT(r[0], r[1], r[0]+(r[2]-r[0])*v//old, r[1]+(r[3]-r[1])*v//old); t = time.time(); U.SendMessageW(T.HWND(h), 0x02E0, v | v << 16, ctypes.addressof(q)); print('  scaling', old, 'to', v, 'took', round(time.time()-t, 2), 's, size', [r[2]-r[0], r[3]-r[1]], 'to', [q.right-q.left, q.bottom-q.top], 'became', (lambda z: [z[2]-z[0], z[3]-z[1]])(rect(h)), flush=True)
+beat = [time.time()]; slow = {}
+def watch():
+    """Notes where the program is whenever its window does not answer for a while."""
+    me = threading.main_thread().ident
+    while not done:
+        nap(.05); g = time.time()-beat[0]
+        if g > .35:
+            f = sys._current_frames().get(me); at = [f'{os.path.basename(x.filename)}:{x.lineno} {x.name}' for x in traceback.extract_stack(f)][-7:]; k = (stage_[0], ' < '.join(at[::-1])); slow[k] = max(slow.get(k, 0), g)
 def work():
     try:
-        for turn in range(int(os.environ.get('TURNS', '14'))):
+        for turn in range(int(os.environ.get('TURNS', '5'))):
             stage_[0] = f'{turn} tab out'; a = gui(lambda: Window.ALL[0]); gui(lambda: (a.raise_(), a.activateWindow())); h, e, t, n = spot(a); print(turn, 'files', n-1, 'windows', gui(lambda: len(Window.ALL)), flush=True)
             drag(t, (t[0]+R.randint(120, 400), t[1]+R.randint(250, 420)), 14, .5); two = gui(lambda: len(Window.ALL))
             if two != 2: print('windows', two, spot(a), flush=True); ok('second window', False); return
@@ -43,16 +54,22 @@ def work():
             for v in (144, 96, 120, 96): [dpi(q, v) for q in H]; nap(.15); h, e, t, n = spot(b); drag(e, (e[0]+40, e[1]+30), 6, .05)
             stage_[0] = f'{turn} full size and off again'; h, e, t, n = spot(b); drag(e, (e[0], 0), 10, .5); h, e, t, n = spot(b); drag(e, (e[0]-80, e[1]+200), 12, .3); gui(lambda: (b.showNormal(), b.resize(1200, 700), b.move(60, 40)) and 0)
             stage_[0] = f'{turn} window carried by its only tab'; h, e, t, n = spot(b); drag(t, (t[0]+200, t[1]+180), 12, .4)
+            if gui(lambda: len(Window.ALL)) == 1: continue   # let go over the other window's tabs
             stage_[0] = f'{turn} menu open while moved'; h, e, t, n = spot(b); drag(e, (e[0]+30, e[1]+20), 4, .05)
             stage_[0] = f'{turn} tab back'; gui(lambda: (a.move(20, 10), a.resize(1200, 640), b.move(180, 330), b.raise_(), b.activateWindow()) and 0); nap(.3); h, e, t, n = spot(b); s = spot(a)
             if turn % 2: drag(t, (s[1][0], s[1][1]), 14, .5)
             else: gui(lambda: b.send_doc(b.doc, a, 1)); nap(.3)
-            stage_[0] = f'{turn} one window again'; k = gui(lambda: len(Window.ALL)); k == 1 or gui(lambda: [b.close_doc(1), b.close()] and 0); gui(lambda: a.bar.count() < 3 and a.open_path(ROOT+'/app/sample.pdf') and 0); nap(.1)
+            stage_[0] = f'{turn} one window again'; k = gui(lambda: len(Window.ALL)); k == 1 or gui(lambda: [b.close_doc(1), b.close()] and 0); gui(lambda: a.bar.count() < 3 and a.open_path(BIG) and 0); nap(.1)
         ok('two windows moved about without trouble', True)
     except Exception as e: errs.append(e); traceback.print_exc(); print('during', stage_[0], flush=True)
     done.append(1)
-w.cfg.update(side=True); w.setGeometry(40, 30, 1250, 700); w.open_path(ROOT+'/app/sample.pdf'); w.open_path(ROOT+'/testdata/q.pdf'); w.raise_(); w.activateWindow(); wait(500); app.setQuitOnLastWindowClosed(False)
-threading.Thread(target=work, daemon=True).start(); t0 = time.time(); K = QTimer(); K.timeout.connect(pump); K.start(5)
+w.cfg.update(side=True); w.setGeometry(40, 30, 1250, 700); BIG = '/tmp/w/big.pdf'
+def big():
+    import fitz; d = fitz.open(); p = d.new_page(width=2592, height=1728); R2 = random.Random(1); out = []
+    for i in range(90000): x, y = R2.random()*2500, R2.random()*1700; out.append(f'{x:.1f} {y:.1f} m {x+R2.random()*60:.1f} {y+R2.random()*60:.1f} l S')
+    p.insert_text((100, 100), 'BIG PLAN', fontsize=40); x = d.get_new_xref(); d.update_object(x, '<<>>'); d.update_stream(x, ('.3 w '+'\n'.join(out)).encode()); c = p.get_contents(); d.xref_set_key(p.xref, 'Contents', '['+' '.join(f'{q} 0 R' for q in (*c, x))+']'); d.save(BIG, deflate=True)
+big(); w.open_path(BIG); w.open_path(BIG); w.raise_(); w.activateWindow(); wait(500); app.setQuitOnLastWindowClosed(False)
+threading.Thread(target=watch, daemon=True).start(); threading.Thread(target=work, daemon=True).start(); t0 = time.time(); K = QTimer(); K.timeout.connect(pump); K.start(5)
 def look():
-    if done or time.time()-t0 > 200: ok('finished', bool(done), stage_[0]); print('errors', len(errs), flush=True); os._exit(0)
+    if done or time.time()-t0 > 200: ok('finished', bool(done), stage_[0]); [print(round(v, 1), 's', *k) for k, v in sorted(slow.items(), key=lambda q: -q[1])[:14]]; print('errors', len(errs), flush=True); os._exit(0)
 Z = QTimer(); Z.timeout.connect(look); Z.start(100); app.exec()

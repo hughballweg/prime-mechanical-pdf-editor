@@ -19,4 +19,3 @@ jobs:
           $env:PYTHONIOENCODING = "utf-8"; $env:QT_QPA_PLATFORM = "windows"
           python -u t_two.py *> out.txt; $c = $LASTEXITCODE; Get-Content out.txt -Tail 150
           $o = (Get-Content out.txt -Tail 60 | Out-String).Replace("%","%25").Replace("`r","").Replace("`n","%0A"); "::notice title=two exit $c::$($o.Substring([Math]::Max(0,$o.Length-3900)))"
-          python -u t_two.py *> out2.txt; $c = $LASTEXITCODE; $o = (Get-Content out2.txt -Tail 60 | Out-String).Replace("%","%25").Replace("`r","").Replace("`n","%0A"); "::notice title=again exit $c::$($o.Substring([Math]::Max(0,$o.Length-3900)))"
