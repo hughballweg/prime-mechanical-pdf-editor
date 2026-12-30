@@ -1,5 +1,11 @@
 # What's new
 
+## 1.5.0
+
+- Sign with a certificate on a smart card or USB token, or with one installed in Windows. Windows asks for the PIN, and the key never leaves the card.
+- Check now says who signed and which authority confirms it, using the authorities Windows trusts and any you add, such as the DoD and ECA roots. It also asks the authority whether the ID was cancelled. Click a signature for details.
+- Signatures can carry a trusted timestamp from an outside time authority, which proves when you signed. Only a fingerprint of the signature is sent, never your file. The service can be changed in Settings.
+
 ## 1.4.1
 
 - A PDF opens with the whole first page showing, in the middle of the window. It stays that way when the window changes size, until you zoom.

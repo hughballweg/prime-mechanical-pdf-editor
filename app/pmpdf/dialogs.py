@@ -23,7 +23,7 @@ class PathBox(QWidget):
     def __init__(self, value, filt): super().__init__(); l = QHBoxLayout(self); l.setContentsMargins(0, 0, 0, 0); self.e = QLineEdit(value or ""); b = QPushButton("Browse"); l.addWidget(self.e, 1); l.addWidget(b); b.clicked.connect(lambda: (lambda p: p and self.e.setText(p))(QFileDialog.getOpenFileName(self, "Choose a file", "", filt)[0]))
 
 
-PLAIN = re.compile(r"name|pages|author|group|adds up|format|email|address|length|width|height|across|distance|really|date|folder|server|start|prefix|suffix", re.I)  # boxes that do not hold ordinary words
+PLAIN = re.compile(r"name|pages|author|group|adds up|format|email|address|length|width|height|across|distance|really|date|folder|server|service|start|prefix|suffix", re.I)  # boxes that do not hold ordinary words
 
 
 class ThemeCard(QPushButton):
@@ -46,7 +46,7 @@ class ThemeGrid(QWidget):
 def settings(parent, now, pick, fields): return form(parent, "Settings", fields, "Save", top=("Colors", ThemeGrid(now, pick)))
 
 
-def form(parent, title, fields, ok="OK", text="", check=None, top=None):
+def form(parent, title, fields, ok="OK", text="", check=None, top=None, no="Cancel"):
     """fields: [(key, label, kind, value, extra)]. Returns {key: value} or None when cancelled."""
     d = QDialog(parent); d.setWindowTitle(title); d.setMinimumWidth(690 if top else 460); v = QVBoxLayout(d); v.setContentsMargins(26, 22, 26, 22); v.setSpacing(14); v.addWidget(QLabel(title, objectName="big"))
     if text: l = QLabel(text.replace("\n", "<br>") if text.startswith("<img") else text); l.setWordWrap(True); l.setObjectName("dim"); v.addWidget(l)
@@ -60,7 +60,7 @@ def form(parent, title, fields, ok="OK", text="", check=None, top=None):
         elif kind == "int": w = QSpinBox(); w.setRange(*(ex or (0, 999999))); w.setValue(val or 0); g = w.value
         elif kind == "num": w = QDoubleSpinBox(); w.setRange(*(ex or (0, 9999))); w.setValue(val or 0); g = w.value
         elif kind == "choice":
-            w = QComboBox(); items = [(o, o) if isinstance(o, str) else o for o in ex]; [w.addItem(t, k) for k, t in items]; i = next((i for i, (k, _) in enumerate(items) if k == val), 0); w.setCurrentIndex(i); g = w.currentData
+            w = QComboBox(); items = [(o, o) if isinstance(o, str) else o for o in ex]; [w.addItem(t, k) for k, t in items]; i = next((i for i, (k, _) in enumerate(items) if k == val), 0); w.setCurrentIndex(i); w.setMinimumWidth(min(440, max((w.fontMetrics().horizontalAdvance(t) for _, t in items), default=0)+64)); g = w.currentData
         elif kind == "check": w = QCheckBox(label); w.setChecked(bool(val)); g = w.isChecked; label = ""
         elif kind == "color": w = Swatch(val); g = lambda w=w: w.color
         elif kind == "file": w = PathBox(val, ex or "All files (*)"); g = w.e.text
@@ -68,7 +68,7 @@ def form(parent, title, fields, ok="OK", text="", check=None, top=None):
         else: w = QLabel(str(val)); w.setWordWrap(True); w.setTextInteractionFlags(Qt.TextSelectableByMouse); g = lambda: None
         if kind == "long" or kind == "text" and not PLAIN.search(label): watch(w)
         f.addRow(label, w); get[key] = g; ws[key] = w
-    err = QLabel(); err.setStyleSheet("color:#c43a22"); err.setWordWrap(True); err.hide(); v.addWidget(err); bb = QDialogButtonBox(); b = bb.addButton(ok, QDialogButtonBox.AcceptRole); b.setObjectName("primary"); b.setDefault(True); fields and ok != "Close" and bb.addButton("Cancel", QDialogButtonBox.RejectRole); v.addWidget(bb)
+    err = QLabel(); err.setStyleSheet("color:#c43a22"); err.setWordWrap(True); err.hide(); v.addWidget(err); bb = QDialogButtonBox(); b = bb.addButton(ok, QDialogButtonBox.AcceptRole); b.setObjectName("primary"); b.setDefault(True); fields and ok != "Close" and bb.addButton(no, QDialogButtonBox.RejectRole); v.addWidget(bb)
     def go():
         m = check({k: g() for k, g in get.items()}) if check else None
         if m: err.setText(m); err.show()
@@ -183,3 +183,20 @@ class PaperBox(QDialog):
 
 def paper(parent, title, ok, cur=None, count=0, same=None):
     d = PaperBox(parent, title, ok, cur, count, same); return d.result_() if d.exec() == QDialog.Accepted else None
+
+
+class Authorities(QDialog):
+    """The certificate authorities and signers this person added."""
+    def __init__(self, parent, trust, add):
+        super().__init__(parent); self.trust = trust; self.setWindowTitle("Trusted authorities"); self.setMinimumWidth(620); v = QVBoxLayout(self); v.setContentsMargins(26, 22, 26, 22); v.setSpacing(14); v.addWidget(QLabel("Trusted authorities", objectName="big"))
+        l = QLabel("A signature shows as confirmed when it leads back to an authority you trust. Windows already trusts many of them. Add others here, such as the DoD and ECA roots, using certificate files from the agency's own website."); l.setWordWrap(True); l.setObjectName("dim"); v.addWidget(l)
+        self.list = QListWidget(); self.list.setMinimumHeight(190); self.list.setWordWrap(True); v.addWidget(self.list); bb = QDialogButtonBox(); a = bb.addButton("Add from a file", QDialogButtonBox.ActionRole); self.gone = bb.addButton("Remove", QDialogButtonBox.ActionRole); b = bb.addButton("Close", QDialogButtonBox.RejectRole); b.setObjectName("primary"); b.setDefault(True)
+        a.clicked.connect(lambda: (add(self), self.fill())); self.gone.clicked.connect(self.drop); bb.rejected.connect(self.reject); v.addWidget(bb); self.list.currentRowChanged.connect(lambda i: self.gone.setEnabled(i >= 0 and bool(self.ders))); self.fill()
+    def fill(self):
+        from . import sign
+        self.ders = self.trust.roots(); self.list.clear(); self.gone.setEnabled(False)
+        for d in self.ders: c = sign.cert(d); self.list.addItem(QListWidgetItem(f"{sign.who(c)}\n{sign.company(c)+', ' if sign.company(c) else ''}good until {sign.dates(c)[1]:%m/%d/%Y}"))
+        if not self.ders: i = QListWidgetItem("None added yet."); i.setFlags(Qt.NoItemFlags); self.list.addItem(i)
+    def drop(self):
+        i = self.list.currentRow()
+        if 0 <= i < len(self.ders): self.trust.remove(self.ders[i]); self.fill()

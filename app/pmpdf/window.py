@@ -1,12 +1,12 @@
 """The main window: tool rail, document tabs, side panels and every command."""
-import copy, datetime, json, os, re, subprocess, sys, tempfile, time, uuid
+import copy, datetime, json, os, re, subprocess, sys, tempfile, threading, time, uuid
 import fitz
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QProcess, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QEventLoop, QMimeData, QPoint, QPointF, QProcess, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPainter, QPen, QPixmap, QShortcut, QTransform
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QStyle, QTabBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 from . import fonts, geom as G, theme, __version__
 from .canvas import UNIT, View
-from .dialogs import COLORS, OrderBox, SignBox, Swatch, form, paper, settings, sure, tell
+from .dialogs import COLORS, Authorities, OrderBox, SignBox, Swatch, form, paper, settings, sure, tell
 from .engine import NAMES, Locked, Pdf, style_of, write_file
 from .frame import WIN, Frame
 from .icons import icon, logo
@@ -33,7 +33,7 @@ TOOLS = {
     "Edit": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Type new words into the page"), T["object"], ("replace", "Replace", "replace", "Find and replace words everywhere (Ctrl+H)"), ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("image", "Add picture", "addpic", ""), None, ("link", "Link", "t:linkbox", "Drag a box, then choose where it goes"), ("bookmark", "Bookmark", "addmark", "Add a bookmark to this page (Ctrl+B)"), ("attach", "Attach file", "attach", "")],
     "Pages": [T["blank"], ("insert", "Insert file", "insfile", "Add pages from another file or a picture"), ("extract", "Extract", "extract", "Save pages as a new file"), ("split", "Split", "split", "Cut the file into several files"), ("replace", "Replace", "reppages", "Swap a page for one from another file"), ("copy", "Duplicate", "duplicate", ""), ("pages", "Move", "movepages", "Or drag pages in the Pages panel"), ("reverse", "Reverse", "reverse", "Turn the page order around"), ("trash", "Delete", "delpages", ""), None, ("rotL", "Rotate left", "rotL", ""), ("rotR", "Rotate right", "rotR", ""), ("crop", "Crop", "m:crop", ""), None, ("header", "Header", "header", "Header and footer"), ("bates", "Bates", "bates", "Number every page in order"), ("water", "Watermark", "watermark", ""), ("back", "Background", "background", ""), ("flatten", "Flatten", "flatten", "Make markups and fields part of the page")],
     "Form": [T["select"], ("fields", "Edit fields", "t:fields", "Move, resize, rename or delete fields"), ("detect", "Find fields", "detect", "Turn blank lines and boxes into fields"), None, ("field", "Text field", "t:f:text", ""), ("cbox", "Check box", "t:f:check", ""), ("radio", "Radio button", "t:f:radio", ""), ("drop", "Drop-down", "t:f:combo", ""), ("listbox", "List", "t:f:list", ""), ("date", "Date", "t:f:date", ""), ("button", "Button", "t:f:button", ""), ("signfield", "Signature", "t:f:sign", ""), None, ("reset", "Clear form", "reset", ""), ("import", "Import data", "importform", ""), ("export", "Export data", "exportform", ""), ("sheet", "To sheet", "formsheet", "Collect many filled forms into one spreadsheet")],
-    "Protect": [("sign", "Signature", "m:sign", "Add your drawn or typed signature (G)"), ("cert", "Certify sign", "certsign", "Sign with a digital ID, so changes can be detected"), ("check", "Check", "checksign", "Check the signatures in this file"), None, ("lock", "Password", "password", ""), ("unlock", "Unlock", "nopassword", "Take the password off"), None, ("redact", "Redact", "t:redact", "Mark what must be removed for good"), ("find", "Find && mark", "redactfind", "Mark every place a word appears"), ("trash", "Apply", "redactgo", "Remove everything that is marked"), ("broom", "Clean file", "sanitize", "Remove hidden information")],
+    "Protect": [("sign", "Signature", "m:sign", "Add your drawn or typed signature (G)"), ("cert", "Certify sign", "certsign", "Sign with a smart card, a token or a digital ID"), ("check", "Check", "checksign", "Check the signatures in this file and who signed"), ("authority", "Authorities", "trusted", "The certificate authorities you trust"), None, ("lock", "Password", "password", ""), ("unlock", "Unlock", "nopassword", "Take the password off"), None, ("redact", "Redact", "t:redact", "Mark what must be removed for good"), ("find", "Find && mark", "redactfind", "Mark every place a word appears"), ("trash", "Apply", "redactgo", "Remove everything that is marked"), ("broom", "Clean file", "sanitize", "Remove hidden information")],
     "Convert": [("word", "To Word", "to:word", ""), ("excel", "To Excel", "to:excel", "A workbook that looks like the page"), ("ppt", "PowerPoint", "to:ppt", ""), ("pics", "To pictures", "to:images", ""), ("txt", "To text", "to:text", ""), None, ("ocr", "OCR", "ocr", "Make scanned pages searchable"), ("shrink", "Reduce size", "shrink", "Make the file smaller"), None, ("new", "Blank PDF", "new", "Ctrl+N"), ("frompdf", "From files", "fromfiles", "Make a PDF from pictures, Word, Excel or PowerPoint files"), ("clip", "Clipboard", "fromclip", "Make a PDF from a copied picture"), ("merge", "Combine", "combine", "Join files into one PDF")],
     "View": [T["select"], T["hand"], ("zoom", "Zoom box", "t:zoombox", "Drag a box to zoom in (Z)"), ("snap", "Snapshot", "t:snap", "Copy part of a page as a picture"), None, ("fit", "Fit page", "fit:page", "Ctrl+0"), ("width", "Fit width", "fit:width", "Ctrl+2"), ("one", "Actual size", "actual", "Ctrl+1"), None, ("one", "Single page", "v:one", ""), ("scroll", "Scrolling", "v:scroll", ""), ("two", "Two pages", "v:two", ""), ("twoscroll", "Two, scroll", "v:twoscroll", ""), None, ("compare", "Compare", "compare", "Show what changed between two versions"), ("full", "Full screen", "full", "F11")],
 }
@@ -206,7 +206,7 @@ class Window(QMainWindow):
         self.toc = QTreeWidget(); self.toc.setHeaderHidden(True); self.toc.itemClicked.connect(lambda i: self.view and i.data(0, Qt.UserRole)[1] > 0 and self.view.go(i.data(0, Qt.UserRole)[1]-1, 0)); self.toc.setContextMenuPolicy(Qt.CustomContextMenu); self.toc.customContextMenuRequested.connect(self.toc_menu); page("toc", "Bookmarks", self.toc, ("add", "Add a bookmark here", lambda: self.run("addmark")), ("edit", "Rename", lambda: self.toc_edit("name")), ("trash", "Delete bookmark", lambda: self.toc_edit("del")))
         self.mlist = QListWidget(); self.mlist.setWordWrap(True); self.mlist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.mlist.itemClicked.connect(self.to_mark); self.mlist.itemDoubleClicked.connect(lambda i: self.comment(*self.mark_of(i))); self.mfilter = QLineEdit(); self.mfilter.setPlaceholderText("Filter comments"); self.mfilter.textChanged.connect(lambda: self.fill_marks()); fb = QWidget(); fl = QHBoxLayout(fb); fl.setContentsMargins(12, 0, 12, 8); fl.addWidget(self.mfilter); self.mcards = Cards(self.mlist, True); self.mcards.trash.connect(self.drop_mark); self.mlist.setItemDelegate(self.mcards); self.mlist.setResizeMode(QListView.Adjust); self.mlist.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel); self.mt = QTimer(self, singleShot=True, timeout=self.fill_marks); page("marks", "Comments", self.mlist, ("sheet", "Export list to a spreadsheet", lambda: self.run("csv")), extra=fb)
         self.slist = QListWidget(); self.slist.setWordWrap(True); self.slist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.slist.itemClicked.connect(lambda i: self.show_hit(i.data(Qt.UserRole))); page("search", "Search results", self.slist)
-        self.flist = QListWidget(); self.flist.itemClicked.connect(lambda i: (lambda d: self.view.show_box(d[0], d[1]))(i.data(Qt.UserRole))); page("fields", "Form fields", self.flist); self.glist = QListWidget(); self.glist.setWordWrap(True); self.glist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); page("sigs", "Signatures", self.glist, ("check", "Check signatures", lambda: self.run("checksign")))
+        self.flist = QListWidget(); self.flist.itemClicked.connect(lambda i: (lambda d: self.view.show_box(d[0], d[1]))(i.data(Qt.UserRole))); page("fields", "Form fields", self.flist); self.glist = QListWidget(); self.glist.setWordWrap(True); self.glist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.glist.setCursor(Qt.PointingHandCursor); self.glist.itemClicked.connect(self.show_sig); page("sigs", "Signatures", self.glist, ("authority", "Trusted authorities", lambda: self.run("trusted")), ("check", "Check signatures", lambda: self.run("checksign")))
         self.alist = QListWidget(); self.alist.itemDoubleClicked.connect(lambda i: self.save_attachment(i.text())); page("files", "Attached files", self.alist, ("add", "Attach a file", lambda: self.run("attach")), ("save", "Save a copy", lambda: self.alist.currentItem() and self.save_attachment(self.alist.currentItem().text())), ("trash", "Remove", self.del_attachment)); self.llist = QListWidget(); self.llist.itemChanged.connect(self.toggle_layer); page("layers", "Layers", self.llist)
     def build_start(self):
         self.start = QScrollArea(objectName="start"); self.start.setWidgetResizable(True); self.start.setFrameShape(QFrame.NoFrame); box = QWidget(objectName="startin"); self.start.setWidget(box); oh = QHBoxLayout(box); oh.setContentsMargins(36, 0, 36, 0); oh.addStretch(1); inner = QWidget(objectName="startin"); inner.setMaximumWidth(1060); oh.addWidget(inner, 30); oh.addStretch(1); o = QVBoxLayout(inner); o.setContentsMargins(0, 44, 0, 28); o.setSpacing(16)
@@ -235,7 +235,7 @@ class Window(QMainWindow):
         try: return f(*a)
         finally: QApplication.restoreOverrideCursor()
     def run(self, c):
-        need = c.split(":")[0] not in ("open", "new", "fromfiles", "fromclip", "combine", "sample", "keys", "settings", "about", "full", "compare", "formsheet", "quit")
+        need = c.split(":")[0] not in ("open", "new", "fromfiles", "fromclip", "combine", "sample", "keys", "settings", "about", "full", "compare", "formsheet", "trusted", "quit")
         if need and not self.doc: self.say("Open a PDF first."); return
         if self.view: self.view.finish_edit(); self.view.close_field()
         try:
@@ -832,7 +832,8 @@ class Window(QMainWindow):
             self.none(self.flist, "This file has no form fields.")
         elif k == "sigs":
             self.glist.clear()
-            for s in self.doc.sigs or []: self.glist.addItem(QListWidgetItem(icon("check" if s["ok"] else "cross", accent="#1b8a3a" if s["ok"] else "#e0232e", ink="#1b8a3a" if s["ok"] else "#e0232e"), f"{s['name']}\n{s['when']:%m/%d/%Y %I:%M %p}\n{s['text']}" if s["when"] else f"{s['name']}\n{s['text']}"))
+            for s in self.doc.sigs or []:
+                ic, c = {"good": ("check", "#1b8a3a"), "unsure": ("warn", "#b7791f"), "bad": ("cross", "#d92d3a")}[s["state"]]; i = QListWidgetItem(icon(ic, accent=c, ink=c), f"{s['name']}\n"+(f"{s['when'].astimezone():%m/%d/%Y %I:%M %p}\n" if s["when"] else "")+s["text"]); i.setData(Qt.UserRole, s); i.setToolTip("Click for details"); self.glist.addItem(i)
             self.none(self.glist, "Press Check to look at the signatures in this file." if p.signed() and self.doc.sigs is None else "This file has no digital signatures.")
         elif k == "files": self.alist.clear(); [self.alist.addItem(QListWidgetItem(icon("attach"), n)) for n in p.doc.embfile_names()]; self.none(self.alist, "No files are attached.")
         elif k == "layers":
@@ -1047,8 +1048,10 @@ class Window(QMainWindow):
     def digital_id(self):
         """-> a loaded signer, or None"""
         from . import sign
-        ids = [p for p in self.cfg["ids"] if os.path.exists(p)]; how = "new" if not ids else ids[0]; r = form(self, "Digital ID", [("i", "Sign with", "choice", how, [(p, os.path.basename(p)) for p in ids]+[("new", "Make a new digital ID"), ("file", "Use an ID file I have (.pfx or .p12)")]), ("p", "Its password", "password")], "Next", "A digital ID shows who signed and whether the file changed later. An ID made here is not confirmed by an outside authority, so other people's programs will show the signer as not verified.", check=lambda r: "Type the password for this ID." if r["i"] not in ("new", "file") and not r["p"] else None)
+        ids = [p for p in self.cfg["ids"] if os.path.exists(p)]; own = self.busy(sign.windows_ids); last = self.cfg.get("id"); keys = [o["key"] for o in own]+ids; how = last if last in keys else keys[0] if keys else "new"; need = lambda k: k not in ("new", "file") and not k.startswith("win:")
+        r = form(self, "Digital ID", [("i", "Sign with", "choice", how, [(o["key"], ("Card: " if o["card"] else "Windows: ")+f"{o['name']}, {o['by']}") for o in own]+[(p, os.path.basename(p)) for p in ids]+[("file", "Use an ID file I have (.pfx or .p12)"), ("new", "Make a new digital ID")]), ("p", "Password, for ID files", "password")], "Next", "Plug in your smart card or USB token first and it will be listed here. Windows will ask for its PIN when you sign. An ID made in this program is not confirmed by an outside authority, so other people's programs will show the signer as not verified.", check=lambda r: "Type the password for this ID." if need(r["i"]) and not r["p"] else None)
         if not r: return
+        if r["i"].startswith("win:"): self.cfg["id"] = r["i"]; self.save_cfg(); return sign.windows_signer(next(o for o in own if o["key"] == r["i"])["der"], int(self.winId()))
         path, pw = r["i"], r["p"]
         if path == "file":
             path = QFileDialog.getOpenFileName(self, "Choose your digital ID", "", "Digital ID (*.pfx *.p12)")[0]
@@ -1062,26 +1065,71 @@ class Window(QMainWindow):
             d = os.path.join(self.home, "ids"); os.makedirs(d, exist_ok=True); path = os.path.join(d, re.sub(r"[^\w .-]", "_", q["n"].strip())+".pfx"); i = 2
             while os.path.exists(path): path = re.sub(r"( \d+)?\.pfx$", f" {i}.pfx", path); i += 1
             pw = q["p"]; self.busy(sign.make_id, path, pw, q["n"].strip(), q["o"].strip(), q["e"].strip())
-        s = sign.load(path, pw); self.cfg["ids"] = [path]+[x for x in self.cfg["ids"] if x != path]; self.save_cfg(); return s
+        s = sign.load(path, pw); self.cfg["id"] = path; self.cfg["ids"] = [path]+[x for x in self.cfg["ids"] if x != path]; self.save_cfg(); return s
     def c_certsign(self): self.sign_with_id()
     def sign_with_id(self, field=None):
         from . import sign
         try: s = self.digital_id()
         except ValueError as e: self.say(str(e)); return
         if not s: return
-        r = form(self, "Sign", [("w", "Reason (optional)", "text"), ("c", "Certify: allow only form filling and signing after this", "check")], "Sign and save", ("The signature goes in the field you clicked. " if field else "The signature goes at the bottom left of the page you are on. ")+"The signed file is saved as a new file.")
+        r = form(self, "Sign", [("w", "Reason (optional)", "text"), ("t", "Add a trusted timestamp (needs the internet)", "check", self.cfg.get("stamp_time", True)), ("c", "Certify: allow only form filling and signing after this", "check")], "Sign and save", ("The signature goes in the field you clicked. " if field else "The signature goes at the bottom left of the page you are on. ")+"The signed file is saved as a new file. A timestamp proves when you signed. Only a fingerprint of the signature is sent for it, never your file.")
         if not r: return
+        self.cfg["stamp_time"] = r["t"]; self.save_cfg()
         f = self.ask_save("Save signed file", self.stem()+" signed.pdf", PDFS)
         if not f: return
         p = self.pdf; n = self.view.cur; w, h = p.size(n); page = p.doc[n]; k = self.view.k(n); b = G.bbox([G.app(p.M(page), c) for c in G.corners([24*k, h-84*k, 210*k, 60*k])]); data = p.current(); pw = p.new_pw if p.new_pw is not None else p.keep_pw
-        out = self.busy(lambda: sign.sign(data, s, field, n, (b[0], b[1], b[0]+b[2], b[1]+b[3]), r["w"].strip(), certify=r["c"], pdf_password=pw)); write_file(f, out); self.say("Signed and saved."); i = next((i for i in range(1, self.body.count()) if self.body.widget(i).pdf.path == f), None)
+        go = lambda clock: self.busy(lambda: sign.sign(data, s, field, n, (b[0], b[1], b[0]+b[2], b[1]+b[3]), r["w"].strip(), certify=r["c"], pdf_password=pw, clock=clock))
+        try:
+            try: out = go(sign.timestamper(self.cfg.get("tsa") or sign.TSA) if r["t"] else None)
+            except Exception as e:
+                if not sign.no_time(e): raise
+                self.log(e)
+                if not sure(self, "No timestamp", "The timestamp service could not be reached, so nothing has been signed yet. Sign without a timestamp? The time will then come from this PC.", "Sign without it"): return
+                out = go(None)
+        except sign.CardError as e: self.say("Nothing was signed." if str(e) == "cancel" else str(e), 7000); return
+        write_file(f, out); self.say("Signed and saved."); i = next((i for i in range(1, self.body.count()) if self.body.widget(i).pdf.path == f), None)
         if i: self.body.widget(i).pdf.dirty = False; self.close_doc(i)
         self.open_path(f) if not pw else self.add_doc(Pdf(path=f, password=pw)); self.c_checksign()
+    def aside(self, f, *a):
+        """Run something that may wait on the internet, and keep the window alive meanwhile."""
+        got = {}; loop = QEventLoop()
+        def go():
+            try: got["v"] = f(*a)
+            except BaseException as e: got["e"] = e
+        t = threading.Thread(target=go, daemon=True); k = QTimer(); k.timeout.connect(lambda: t.is_alive() or loop.quit()); k.start(30); QApplication.setOverrideCursor(Qt.WaitCursor); t.start()
+        try: loop.exec(QEventLoop.ExcludeUserInputEvents)
+        finally: k.stop(); QApplication.restoreOverrideCursor()
+        if "e" in got: raise got["e"]
+        return got["v"]
+    def trust(self): from . import sign; return sign.Trust(self.home)
     def c_checksign(self):
         from . import sign
-        p = self.pdf; self.doc.sigs = self.busy(sign.check, p.raw, (), p.keep_pw); self.show_panel("sigs")
-        if p.dirty and self.doc.sigs: self.say("You have changed this file since opening it. The check covers the saved version.")
-        elif not self.doc.sigs: self.say("This file has no digital signatures.")
+        d = self.doc; p = d.pdf; p.signed() and self.say("Checking the signatures."); d.sigs = self.aside(sign.check, p.raw, self.trust(), p.keep_pw); S = d.sigs; self.show_panel("sigs"); n = sum(s["state"] == "good" for s in S)
+        if p.dirty and S: self.say("You have changed this file since opening it. The check covers the saved version.")
+        elif not S: self.say("This file has no digital signatures.")
+        else: self.say("The signature is good." if n == len(S) == 1 else f"All {n} signatures are good." if n == len(S) else "Read the notes beside the signature." if len(S) == 1 else f"{n} of {len(S)} signatures are good. Read the notes beside the others.")
+    def show_sig(self, i):
+        """Everything known about one signature, and a way to trust who signed."""
+        from . import sign
+        s = i.data(Qt.UserRole)
+        if not s: return
+        fix = s["fix"] if s["ok"] else None; c = sign.cert(fix) if fix else None; own = fix and (not s["chain"] or fix == s["chain"][0])
+        r = form(self, s["name"], [(str(n), k, "label", v) for n, (k, v) in enumerate(([("Reason", s["reason"])] if s["reason"] else [])+[m for m in s["more"] if m[1]])], ("Trust this signer" if own else "Trust "+sign.who(c)) if fix else "Close", s["text"], no="Close")
+        if r is None or not fix: return
+        if sure(self, "Trust this signer" if own else "Trust this authority", f"{'Signatures made with this ID' if own else 'Everyone whose ID was issued by '+sign.who(c)} will show as confirmed on this PC. First compare this fingerprint with one you got another way, such as by phone or from the {'signer' if own else 'agency'}'s own website:\n\n{sign.spell(fix)}", "Trust"): self.trust().add(fix); self.c_checksign()
+    def add_authority(self, parent):
+        from . import sign
+        f = QFileDialog.getOpenFileName(parent, "Choose a certificate file", "", "Certificates (*.cer *.crt *.pem *.der *.p7b *.p7c *.zip)")[0]
+        if not f: return
+        try: L = sign.read_certs(f)
+        except Exception as e: self.log(e); L = []
+        T = self.trust(); have = T.roots(); tops = [d for d in L if sign.selfmade(sign.cert(d))]; new = [d for d in tops if d not in have]
+        if not tops: tell(parent, "Trusted authorities", "No top-level authority was found in that file. Choose the root certificate, which is often named Root CA."); return
+        if not new: tell(parent, "Trusted authorities", "You already trust what is in that file."); return
+        if sure(parent, "Trust this authority" if len(new) == 1 else f"Trust {len(new)} authorities", "Compare each fingerprint with the one on the authority's own website before you go on.\n\n"+"\n\n".join(sign.who(sign.cert(d))+"\n"+sign.spell(d) for d in new[:8])+(f"\n\nand {len(new)-8} more" if len(new) > 8 else ""), "Trust"): [T.add(d) for d in new]; [T.add(d, False) for d in L if d not in tops]
+    def c_trusted(self):
+        Authorities(self, self.trust(), self.add_authority).exec()
+        if self.doc and self.doc.sigs: self.c_checksign()
 
     # ------------------------------------------------------------ background jobs: OCR and conversion
     def job_text(self): return self.jobs[0]["text"] if self.jobs else ""
@@ -1237,11 +1285,11 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
         self.showNormal(); getattr(self, "was_big", False) and (self.win.fill() if self.win else self.showMaximized())
     def c_settings(self):
         r = self.settings_box()
-        if r: self.cfg.update(name=r["n"].strip(), stay=r["s"], spell=r["w"], caps=r["c"]); self.stay.setChecked(r["s"]); r["x"] and self.cfg["signs"].clear(); r["y"] and self.cfg["styles"].clear(); self.save_cfg(); spell.S.setup(self.home, r["w"], r["c"]); spell.refresh(); self.doc and (self.view.caches.clear(), self.view.viewport().update()); self.sync()
+        if r: self.cfg.update(name=r["n"].strip(), stay=r["s"], spell=r["w"], caps=r["c"], tsa=(r["z"] or "").strip() if re.match(r"https?://", (r["z"] or "").strip()) else ""); self.stay.setChecked(r["s"]); r["x"] and self.cfg["signs"].clear(); r["y"] and self.cfg["styles"].clear(); self.save_cfg(); spell.S.setup(self.home, r["w"], r["c"]); spell.refresh(); self.doc and (self.view.caches.clear(), self.view.viewport().update()); self.sync()
     def settings_box(self):
         was = self.cfg.get("theme", "blue")
         def pick(k): self.cfg["theme"] = k; [w.recolor() for w in self.ALL]
-        r = settings(self, was, pick, [("n", "Your name on markups", "text", self.author()), ("s", "Stay on a tool after each markup", "check", self.cfg["stay"]), ("w", "Check spelling as I type", "check", self.cfg.get("spell", True)), ("c", "Skip words in capital letters", "check", self.cfg.get("caps", False)), ("x", "Forget my saved signature and initials", "check", False), ("y", "Go back to the original markup colors and sizes", "check", False)])
+        r = settings(self, was, pick, [("n", "Your name on markups", "text", self.author()), ("s", "Stay on a tool after each markup", "check", self.cfg["stay"]), ("w", "Check spelling as I type", "check", self.cfg.get("spell", True)), ("c", "Skip words in capital letters", "check", self.cfg.get("caps", False)), ("z", "Timestamp service for signatures", "text", self.cfg.get("tsa", ""), "http://timestamp.digicert.com"), ("x", "Forget my saved signature and initials", "check", False), ("y", "Go back to the original markup colors and sizes", "check", False)])
         if not r and self.cfg.get("theme", "blue") != was: pick(was)
         return r
     def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, D edit object, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen. Hold the middle mouse button to move the page. Drag a tab out of its row for a second window, or onto another window to put it there.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
