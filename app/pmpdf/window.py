@@ -1,7 +1,7 @@
 """The main window: tool rail, document tabs, side panels and every command."""
 import copy, datetime, json, os, re, subprocess, sys, tempfile, threading, time, uuid
 import fitz
-from PySide6.QtCore import QByteArray, QEvent, QItemSelectionModel, QEventLoop, QMimeData, QPoint, QPointF, QProcess, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QEvent, QItemSelectionModel, QEventLoop, QMimeData, QPoint, QPointF, QProcess, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPainter, QPen, QPixmap, QShortcut, QTransform
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QStyle, QTabBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 from . import fonts, geom as G, theme, __version__
@@ -14,6 +14,7 @@ from . import spell
 from .tabs import Tabs
 from .thumbs import Thumbs
 from .pagebox import CombineBox, DeleteBox, ExtractBox, InsertBox, MoveBox, ReplaceBox, Source, SplitBox, run_box
+from . import menus
 from .settings import SettingsWindow
 from .sidebars import CLOSED, DrawPanel, Grip, Points
 from .update import Updater, history, quiet
@@ -295,12 +296,12 @@ class Window(QMainWindow):
             with open(os.path.join(self.home, "errors.log"), "a", encoding="utf-8") as f: f.write(f"\n{datetime.datetime.now():%Y-%m-%d %H:%M}\n"+"".join(traceback.format_exception(e))[-3000:])
         except OSError: pass
     def keys(self):
-        for k, c in {"Ctrl+O": "open", "Ctrl+S": "save", "Ctrl+Shift+S": "saveas", "Ctrl+P": "print", "Ctrl+N": "new", "Ctrl+Z": "undo", "Ctrl+Y": "redo", "Ctrl+Shift+Z": "redo", "Ctrl+W": "close", "Ctrl+H": "replace", "Ctrl+B": "addmark", "Ctrl+0": "fit:page", "Ctrl+2": "fit:width", "Ctrl+1": "actual", "F11": "full", "Ctrl+C": "copy", "Ctrl+V": "paste", "Ctrl+A": "all", "Ctrl+D": "props", "F7": "spelling"}.items(): QShortcut(QKeySequence(k), self, activated=lambda c=c: self.shortcut(c))
+        for k, c in {"Ctrl+O": "open", "Ctrl+S": "save", "Ctrl+Shift+S": "saveas", "Ctrl+P": "print", "Ctrl+N": "new", "Ctrl+Z": "undo", "Ctrl+Y": "redo", "Ctrl+Shift+Z": "redo", "Ctrl+W": "close", "Ctrl+H": "replace", "Ctrl+B": "addmark", "Ctrl+0": "fit:page", "Ctrl+2": "fit:width", "Ctrl+1": "actual", "F11": "full", "Ctrl+C": "copy", "Ctrl+X": "cut", "Ctrl+V": "paste", "Ctrl+A": "all", "Ctrl+D": "props", "F7": "spelling"}.items(): QShortcut(QKeySequence(k), self, activated=lambda c=c: self.shortcut(c))
         QShortcut(QKeySequence("Ctrl+F"), self, activated=lambda: self.show_find(True)); QShortcut(QKeySequence("Ctrl+Shift+N"), self, activated=lambda: self.run("insblank")); QShortcut(QKeySequence("F3"), self, activated=lambda: self.step_hit(1)); QShortcut(QKeySequence("Shift+F3"), self, activated=lambda: self.step_hit(-1)); QShortcut(QKeySequence("Ctrl+="), self, activated=lambda: self.view and self.view.set_zoom(self.view.z*1.2)); QShortcut(QKeySequence("Ctrl++"), self, activated=lambda: self.view and self.view.set_zoom(self.view.z*1.2)); QShortcut(QKeySequence("Ctrl+-"), self, activated=lambda: self.view and self.view.set_zoom(self.view.z/1.2)); QApplication.instance().installEventFilter(self)
     def shortcut(self, c):
         w = QApplication.focusWidget()
         if isinstance(w, QLineEdit) or hasattr(w, "toPlainText"):
-            f = {"copy": "copy", "paste": "paste", "all": "selectAll", "undo": "undo", "redo": "redo"}.get(c)
+            f = {"copy": "copy", "cut": "cut", "paste": "paste", "all": "selectAll", "undo": "undo", "redo": "redo"}.get(c)
             if f: getattr(w, f)(); return
         self.run(c)
     def eventFilter(self, o, e):
@@ -784,8 +785,8 @@ class Window(QMainWindow):
         """Turn or mirror what is selected about its own middle."""
         v = self.view; n = v.sel_page; ms = [m for m in v.marks(n) if m["xref"] in v.sel and m["type"] != "other"]; old = copy.deepcopy(ms)
         if not ms: return
-        b = G.bbox([c for a in ms for c in G.corners(G.bounds(a))]); x, y = b[0]+b[2]/2, b[1]+b[3]/2; m = {"turn": (0, 1, -1, 0, x+y, y-x), "h": (-1, 0, 0, 1, 2*x, 0), "v": (1, 0, 0, -1, 0, 2*y)}[how]
-        for a in ms: rot = a.get("rot", 0); G.transform(a, m); (how != "turn" or a.get("cad")) and a.update(rot=rot)
+        b = G.bbox([c for a in ms for c in G.corners(G.bounds(a))]); x, y = b[0]+b[2]/2, b[1]+b[3]/2; m = {"turn": (0, 1, -1, 0, x+y, y-x), "h": (-1, 0, 0, 1, 2*x, 0), "v": (1, 0, 0, -1, 0, 2*y), "left": (0, -1, 1, 0, x-y, x+y), "half": (-1, 0, 0, -1, 2*x, 2*y)}[how]
+        for a in ms: rot = a.get("rot", 0); G.transform(a, m); (how not in ("turn", "left", "half") or a.get("cad")) and a.update(rot=rot)
         v.sel = self.pdf.set_marks(n, ms, old)
     def a_calibrate(self, o):
         n, pt = o; self.view.calib = False; r = form(self, "Set scale", [("d", "That distance is really", "text", "", "25' 6\" or 8 m"), ("a", "Use for every page", "check", False)], check=lambda r: None if G.parse_len(r["d"]) else "Type a length such as 25' 6\" or 8 m.")
@@ -795,55 +796,67 @@ class Window(QMainWindow):
         self.busy(lambda: self.pdf.set_scale(sc, range(len(self.pdf)) if every else [n], self.cfg.get("scalebox", True)))
         if sc: self.say("Scale set. The scale box can be dragged anywhere."+(" Every page has one." if every and len(self.pdf) > 1 else ""))
     def a_rescale(self, n): self.view.cur = n; self.c_scale()
-    def a_menu(self, o):
-        h, at = o; n = h[0]; v = self.view; a = v.mark_at(h)
-        if v.tool == "object" and not a and not v.field_at(h):
-            if not (v.ob and v.ob["page"] == n and v.ob["box"][0] <= h[1] <= v.ob["box"][0]+v.ob["box"][2] and v.ob["box"][1] <= h[2] <= v.ob["box"][1]+v.ob["box"][3]): v.take(n, v.things(n).at(h[1:], 4/v.z))
-            if v.ob:
-                m = rounded(QMenu(self)); u = v.unit_at(h)
-                if u: m.addAction(icon("edit"), "Edit these words").triggered.connect(lambda: (v.take(n, []), v.edit_unit(n, u)))
-                for key, b in self.obs.items():
-                    if not b.isHidden(): m.addAction(b.icon(), b.text()).triggered.connect(lambda _=0, b=b: b.click())
-                if not self.obs["swap"].isHidden(): m.addAction(icon("save"), "Save picture").triggered.connect(self.save_picture)
-                m.exec(at)
-            return
-        m = rounded(QMenu(self)); add = lambda ic, t, f: m.addAction(icon(ic), t).triggered.connect(lambda _=0: f())
-        if v.tool == "fields" and v.fsel: f = next(f for f in v.fields(n) if f["xref"] == v.fsel[1]); add("edit", "Change this field", lambda: self.a_fieldprops((n, f))); add("trash", "Delete field", v.delete_picked)
-        elif a:
-            if a["type"] in ("text", "callout"): add("edit", "Edit words", lambda: v.edit_mark(n, copy.deepcopy(a), False))
-            if a["type"] in ("cloud", "polycloud"): add("callout", "Add callout", lambda: v.add_callout(n, a)); add("ref", "Add note number", lambda: v.add_ref(n, a))
-            if a["type"] == "ref": add("edit", "Change number", lambda: v.edit_ref(n, copy.deepcopy(a))); add("notes", "Write note", lambda: v.write_note(n, a["text"]))
-            if a["type"] == "notes": add("edit", "Edit title", lambda: v.edit_notes(n, a, None))
-            if a["type"] == "scalebox": add("scale", "Change scale", lambda: self.a_rescale(n))
-            if a.get("cad") or a["type"] == "length":
-                add("length", "Exact size", lambda: self.a_size((n, a)))
-                if a["type"] not in ("length", "arc", "angle"): add("offset", "Offset", self.c_offset)
-            if a["type"] not in ("other", "ref", "scalebox", "notes"): add("rotR", "Turn a quarter", lambda: self.flip("turn"))
-            if "pts" in a or a["type"] in ("rect", "ellipse"): add("reverse", "Flip left to right", lambda: self.flip("h")); add("reverse", "Flip top to bottom", lambda: self.flip("v"))
-            add("note", "Comment", lambda: self.comment(n, a)); add("copy", "Copy", self.c_copy); add("trash", "Delete", v.delete_picked)
-        else:
-            i = v.word_at(h); b = next((b for b in v.misspelled(n) if b[2] == i), None) if i is not None and spell.S.on else None
-            if b: spell.choices(m, b[1], lambda t: v.fix_word(n, i, b[1], t)); m.aboutToHide.connect(lambda: QTimer.singleShot(50, lambda: (v.caches.pop(("sp", n), None), v.viewport().update())))
-            if v.textsel:
-                add("copy", "Copy text", self.c_copy)
-                for t in ("highlight", "underline", "strike", "redact"): add(t, NAMES[t] if t != "redact" else "Mark for redaction", lambda t=t: (v.add_quads(t, v.sel_quads()), setattr(v, "textsel", [])))
-                m.addSeparator()
-            u = v.unit_at(h)
-            if u: add("edit", "Edit these words", lambda: v.edit_unit(n, u))
-            if self.cfg.get("clip"): add("clip", "Paste here", lambda: self.paste_at(n, h[1], h[2]))
-            add("note", "Add a note here", lambda: self.a_note(h)); m.addSeparator(); add("rotL", "Rotate page left", lambda: self.pdf.rotate([n], -90)); add("rotR", "Rotate page right", lambda: self.pdf.rotate([n], 90))
-        m.exec(at)
+    def a_menu(self, o): menus.build(self, o[0]).exec(o[1])
+    obclip = look_kept = None   # shared by all windows
+    def ask(self, title, fields, ok="OK", text="", check=None): return form(self, title, fields, ok, text, check=check)
+    def to_clip(self, t): QApplication.clipboard().setText(t); self.say("Copied.")
+    def look_for(self, t): self.find.setText(t.strip()[:120]); self.show_panel("search"); self.do_find()
+    def mark_box(self, t, n, b): v = self.view; v.add_quads(t, {n: [G.corners(b)]})
+    def highlight_in(self, c):
+        v = self.view; v.pdf.add_marks([(n, {**v.new({"type": "highlight", "quads": q}, n), "color": c}) for n, q in v.sel_quads().items()]); v.textsel = []; v.viewport().update()
+    def copy_picture(self):
+        v = self.view; n, b = v.ob["page"], v.ob["box"]; p = min(self.pdf.pictures(n), key=lambda q: sum(abs(x-y) for x, y in zip(q["box"], b)), default=None)
+        if p: QApplication.clipboard().setImage(QImage.fromData(self.pdf.doc.extract_image(p["xref"])["image"])); self.say("Copied.")
+    def picked_marks(self): v = self.view; return [m for m in v.marks(v.sel_page) if m["xref"] in v.sel and m["type"] != "other"]
+    def another(self, a):
+        """A copy that stands on its own."""
+        b = {k: q for k, q in copy.deepcopy(a).items() if k not in ("xref", "lock", "cloud")}; b["id"] = uuid.uuid4().hex[:12]; return b
+    def marks_to_pages(self):
+        v = self.view; n = v.sel_page; ms = [a for a in self.picked_marks() if a["type"] not in menus.FIXED+("picture",)]; r = ms and form(self, "Copy to other pages", [("p", "Pages", "text", "all", "1-3, 7 or all")], "Copy", "The copies go in the same place on each page.", check=self.chk)
+        if not r: return
+        P = [p for p in ranges(r["p"], len(self.pdf)) if p != n]
+        if P: self.pdf.add_marks([(p, self.another(a)) for p in P for a in ms]); self.say(f"Copied to {len(P)} page{'s' if len(P) != 1 else ''}.")
+        else: self.say("Choose at least one other page.")
+    def wear_look(self, ms):
+        old = [a for a in ms if a["type"] not in menus.PLAIN]; new = [menus.wear(copy.deepcopy(a), Window.look_kept) for a in old]; [G.grow(a) for a in new if a["type"] in ("text", "callout")]
+        if new: self.view.sel = self.pdf.set_marks(self.view.sel_page, new, old); self.sync_opts()
+    def keep_look(self, a): t = ("cad:"+{"ellipse": "circle", "polyline": "poly"}.get(a["type"], a["type"])) if a.get("cad") else a["type"]; self.cfg["styles"].setdefault(SAME.get(t, t), {}).update(menus.look_of(a)); self.save_cfg(); self.say("New ones will look like this.")
+    def lock_marks(self, on):
+        v = self.view; old = self.picked_marks(); new = copy.deepcopy(old); [a.update(lock=True) if on else a.pop("lock", None) for a in new]; new and setattr(v, "sel", self.pdf.set_marks(v.sel_page, new, old)); self.sync(); self.say("Locked. It can't be moved or deleted until you unlock it." if on else "Unlocked.")
+    def settle_marks(self): v = self.view; s, v.sel = v.sel, []; k = self.pdf.settle(v.sel_page, s); self.sync(); self.say("Now part of the page. Edit object can still move it." if k else "This one can't be made part of the page.")
+    def change_link(self, n, l):
+        r = form(self, "Link", [("u", "Web address", "text", l.get("uri") or "", "https://"), ("p", "Or page number", "int", l["page"]+1 if l.get("page", -1) >= 0 and not l.get("uri") else 0, (0, len(self.pdf)))], check=lambda r: None if r["u"].strip() or r["p"] else "Type a web address or a page number.")
+        if r: u = r["u"].strip(); self.pdf.drop_link(n, l["xref"]); self.pdf.add_link(n, l["box"], uri=(u if re.match(r"\w+:", u) else "https://"+u) if u else None, page_to=r["p"]-1); len(self.pdf.past) > 1 and self.pdf.past.pop()
 
     # ------------------------------------------------------------ edit commands
     def c_undo(self): self.pdf.undo()
     def c_redo(self): self.pdf.redo()
     def c_copy(self):
         v = self.view
-        if v.sel: self.cfg["clip"] = [{k: q for k, q in m.items() if k != "xref"} for m in copy.deepcopy(v.marks(v.sel_page)) if m["xref"] in v.sel and m["type"] not in ("other", "picture", "scalebox")]; self.say("Copied." if self.cfg["clip"] else "This item can't be copied.")
+        if v.ob:
+            n = v.ob["page"]; L = v.things(n); Window.obclip = {**self.busy(lambda: self.pdf.lift(n, L, v.ob["ops"])), "page": n, "pdf": self.pdf}; self.cfg["clip"] = None; t = "\n".join(L.units[i]["text"] for i in L.words(v.ob["ops"])); t and QApplication.clipboard().setText(t); self.say("Copied."); return
+        if v.sel: Window.obclip = None; self.cfg["clip"] = [{k: q for k, q in m.items() if k not in ("xref", "lock")} for m in copy.deepcopy(v.marks(v.sel_page)) if m["xref"] in v.sel and m["type"] not in ("other", "picture", "scalebox")]; self.say("Copied." if self.cfg["clip"] else "This item can't be copied.")
         elif v.textsel: QApplication.clipboard().setText(v.sel_text()); self.say("Copied.")
-    def c_paste(self): self.cfg.get("clip") and self.paste_at(self.view.cur)
-    def paste_at(self, n, x=None, y=None):
-        C = copy.deepcopy(self.cfg["clip"]); b = G.bbox([c for a in C for c in G.corners(G.bounds(a))]); w, h = self.pdf.size(n); dx, dy = (x-b[0], y-b[1]) if x is not None else (12, 12); dx = min(max(-b[0], dx), w-b[0]-b[2]) if b[2] < w else 0; dy = min(max(-b[1], dy), h-b[1]-b[3]) if b[3] < h else 0
+    def c_cut(self):
+        v = self.view; had = len(v.sel); self.c_copy()
+        if v.ob: v.delete_picked()
+        elif had and self.cfg.get("clip"): v.delete_picked()
+    def c_paste(self):
+        c = Window.obclip; n = self.view.cur
+        if c: self.paste_any(n, same=not (c["page"] == n and c["pdf"] is self.pdf), step=c["page"] == n and c["pdf"] is self.pdf)
+        elif self.cfg.get("clip"): self.paste_at(n)
+        elif not QApplication.clipboard().image().isNull(): b = QBuffer(); b.open(QIODevice.WriteOnly); QApplication.clipboard().image().save(b, "PNG"); key, w, h = self.pdf.add_image(bytes(b.data())); self.arm("picture", {"key": key, "w": w, "h": h}); self.say("Click where the picture goes.")
+    def paste_any(self, n, x=None, y=None, same=False, step=False):
+        """Put back what was copied last: at a point, or where it was on its own page."""
+        c = Window.obclip; v = self.view
+        if not c:
+            if self.cfg.get("clip"): self.paste_at(n, x, y, same)
+            return
+        b = c["box"]; w, h = self.pdf.size(n); at = [b[0], b[1]] if same or x is None else [x-b[2]/2, y-b[3]/2]
+        if step: at = [at[0]+14, at[1]+14]
+        at = [min(max(0, at[0]), max(0, w-b[2])), min(max(0, at[1]), max(0, h-b[3]))] if not same else at; self.run("t:object"); k = len(v.things(n).ops); self.busy(lambda: self.pdf.place_things(n, c, (1, 0, 0, 1, at[0]-b[0], at[1]-b[1]))); v.take(n, [i for i in range(k, len(v.things(n).ops))])
+    def paste_at(self, n, x=None, y=None, same=False):
+        C = copy.deepcopy(self.cfg["clip"]); b = G.bbox([c for a in C for c in G.corners(G.bounds(a))]); w, h = self.pdf.size(n); dx, dy = (0, 0) if same else (x-b[0], y-b[1]) if x is not None else (12, 12); dx = min(max(-b[0], dx), w-b[0]-b[2]) if b[2] < w else 0; dy = min(max(-b[1], dy), h-b[1]-b[3]) if b[3] < h else 0
         if any(m["type"] == "notes" for m in self.view.marks(n)): C = [a for a in C if a["type"] != "notes"]
         if not C: self.say("This page has a notes box already."); return
         new = {a["id"]: uuid.uuid4().hex[:12] for a in C if a.get("id")}
@@ -851,6 +864,7 @@ class Window(QMainWindow):
         xs = self.pdf.add_marks([(n, a) for a in C]); self.cfg["clip"] = C; self.view.set_tool("select"); self.view.pick(xs, n)
     def c_all(self):
         v = self.view
+        if v.tool == "object" and not v.sel: v.take(v.cur, sorted(i for o in v.things(v.cur).objects if not o["big"] for i in o["ops"])); return
         if v.sel: v.pick([m["xref"] for m in v.marks(v.sel_page)], v.sel_page)
         else: v.textsel = [(v.cur, i) for i in range(len(v.words(v.cur)))]; v.viewport().update()
     def c_addpic(self):
@@ -1430,7 +1444,7 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
         c = self.cfg; self.stay.setChecked(bool(c["stay"])); self.snapb.setChecked(c.get("snap", True)); self.gridb.setChecked(bool(c.get("grid"))); self.rt.setInterval(1000*c.get("recover", 30)); self.thumbs.turn = c.get("wheel_thumbs", 1); self.thumb_size(c.get("size_thumbs", 152)); self.fit_rail()
         for i in range(1, self.body.count()): v = self.body.widget(i).view; v.verticalScrollBar().setSingleStep(int(40*c.get("wheel", 1))); v.caches.clear(); v.viewport().update()
         self.sync()
-    def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, D edit object, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen. Hold the middle mouse button to move the page. Drag a tab out of its row for a second window, or onto another window to put it there.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
+    def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, D edit object, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+X cut, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen. Hold the middle mouse button to move the page. Drag a tab out of its row for a second window, or onto another window to put it there.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
     # new versions, the way Prime's estimating launcher does it: a banner, a window that asks, a restart, then what's new. One updater serves every window.
     up = None; later = told = False; opened = 0; about = None
     @classmethod

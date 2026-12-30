@@ -1,5 +1,13 @@
 # What's new
 
+## 1.10.0
+
+- Fixed: words that only sit side by side, such as a sheet number next to a scale, are no longer treated as one piece of text.
+- Many more choices when you right-click words, pictures, drawings, links, selected text or the page.
+- Cut, copy and paste now work on anything in the page, also from one page or PDF to another. Paste in the same place keeps the position.
+- Line up, space evenly, rotate by any angle, flip, slant, or type an exact size and position.
+- Copy a drawing to other pages, copy its look to another drawing, lock it in place, or make it part of the page.
+
 ## 1.9.0
 
 - Drawing options now open on the right while you draw or have a drawing picked, in place of the comments. The quick options above the page are still there.

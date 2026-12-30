@@ -223,7 +223,7 @@ class Pdf:
         if a["type"] == "scalebox": a["scale"] = self.scales.get(n) or a["scale"]
         ap, rect = self._form(G.shapes(a), M); page = self.doc[n]; P = lambda pts: G.nums([v for p in pts for v in G.app(M, p)]); t = a["type"]; st = SUBTYPE.get(t, "Stamp"); when = "D:"+re.sub(r"\D", "", a["at_time"])[:14]
         body = "\n".join(s for s in (a.get("text") or G.measured(a), a.get("note")) if s); col = a.get("color", "#000000")
-        d = f"/Type/Annot/Subtype/{st}/Rect[{G.nums(rect)}]/P {page.xref} 0 R/F 4/C[{G.nums(G.rgb(col))}]/CA {G.num(a.get('op', 1))}/NM(pm-{a['id']})/T{pdfstr(a.get('author'))}/M({when})/CreationDate({when})/Contents{pdfstr(body)}/AP<</N {ap} 0 R>>"
+        d = f"/Type/Annot/Subtype/{st}/Rect[{G.nums(rect)}]/P {page.xref} 0 R/F {132 if a.get("lock") else 4}/C[{G.nums(G.rgb(col))}]/CA {G.num(a.get('op', 1))}/NM(pm-{a['id']})/T{pdfstr(a.get('author'))}/M({when})/CreationDate({when})/Contents{pdfstr(body)}/AP<</N {ap} 0 R>>"
         pts = a.get("pts")
         if st == "Line": d += f"/L[{P(pts)}]"+("" if t == "line" else "/LE[/OpenArrow/OpenArrow]" if t == "length" else "/LE[/None/ClosedArrow]")
         if st in ("PolyLine", "Polygon"): d += f"/Vertices[{P(pts)}]"
@@ -386,20 +386,38 @@ class Pdf:
     def text_units(self, n):
         """Pieces of text that can be edited: a line, or a paragraph when its lines share one style."""
         page = self.doc[n]; R = tup(page.rotation_matrix); units = []
-        for b in self._tp(page).extractDICT()["blocks"]:
-            lines = []
+        for b in self._tp(page).extractRAWDICT()["blocks"]:
+            open_ = []   # pieces that the next line may continue
             for l in b.get("lines", []):
-                sp = [s for s in l["spans"] if s["text"]]; txt = "".join(s["text"] for s in sp)
-                if not txt.strip(): continue
-                main = max(sp, key=lambda s: len(s["text"].strip())); d = l["dir"]; o = sp[0]["origin"]; e = max(sp, key=lambda s: (s["bbox"][2]*d[0]+s["bbox"][3]*d[1]) if d[0]+d[1] > 0 else -(s["bbox"][0]*-d[0]+s["bbox"][1]*-d[1]))["bbox"]
-                xs = [(x-o[0])*d[0]+(y-o[1])*d[1] for x, y in ((e[0], e[1]), (e[2], e[3]), (e[0], e[3]), (e[2], e[1]))]
-                lines.append({"text": txt.rstrip(), "o": o, "len": max(xs), "dir": d, "size": main["size"], "font": main["font"], "flags": main["flags"], "color": main["color"], "same": len({(s["font"], round(s["size"], 1), s["color"]) for s in sp if s["text"].strip()}) == 1, "asc": main["ascender"], "desc": main["descender"]})
-            i = 0
-            while i < len(lines):
-                g = [lines[i]]; i += 1
-                while i < len(lines) and self._joins(g, lines[i]): g.append(lines[i]); i += 1
-                units.append(self._unit(g, R))
+                new = []
+                for p in self._pieces(l):
+                    g = next((g for g in reversed(open_) if self._joins(g, p)), None)
+                    if g: g.append(p); open_ = [q for q in open_ if q is not g]
+                    else: g = [p]; units.append(g)
+                    new.append(g)
+                open_ = new
+        units = [self._unit(g, R) for g in units]
         return units
+    @staticmethod
+    def _pieces(l):
+        """What a person would call one piece of text. Words that only happen to sit side by side, with a wide gap or in very different sizes, are kept apart."""
+        d = l["dir"]; w = (-d[1], d[0]); C = [(s, c) for s in l["spans"] for c in s["chars"]]; along = lambda p: p[0]*d[0]+p[1]*d[1]; down = lambda p: p[0]*w[0]+p[1]*w[1]; end = lambda c: max(along((x, y)) for x in c["bbox"][::2] for y in c["bbox"][1::2]); parts = []; last = None
+        for i, (s, c) in enumerate(C):
+            if not c["c"].strip(): continue
+            if last is not None:
+                t, e = C[last]; lo, hi = sorted((s["size"], t["size"])); gap = along(c["origin"])-end(e); off = abs(down(c["origin"])-down(e["origin"])); lo = max(lo, .01); k = hi/lo
+                if gap > 1.5*lo or k > 2.2 or k > 1.35 and gap > .5*lo or off > .55*hi: parts.append([i, i])
+                else: parts[-1][1] = i
+            else: parts.append([i, i])
+            last = i
+        out = []
+        for i, j in parts:
+            P = C[i:j+1]; runs = {}; look = lambda s: (s["font"], round(s["size"], 1), s["color"]); o = P[0][1]["origin"]
+            for s, c in P:
+                if c["c"].strip(): runs.setdefault(look(s), [s, 0])[1] += 1
+            main = max(runs.values(), key=lambda r: r[1])[0]
+            out.append({"text": "".join(c["c"] for _, c in P), "o": o, "len": max(end(c) for _, c in P if c["c"].strip())-along(o), "dir": d, "size": main["size"], "font": main["font"], "flags": main["flags"], "color": main["color"], "same": len(runs) == 1, "asc": main["ascender"], "desc": main["descender"]})
+        return out
     @staticmethod
     def _down(d): return (-d[1], d[0])
     def _joins(self, g, l):
@@ -485,10 +503,10 @@ class Pdf:
                 font = fonts.cut(path, text)
                 if all(font.has_glyph(c) for c in need): return font, "" if mine or re.sub(r"[^a-z]", "", low)[:5] in os.path.basename(path).lower() or "arial" in low or "helvet" in low else f"The font {plain} is not on this PC, so a close match was used."
             except Exception: pass
-        fam = "cour" if flags & 8 or re.search("cour|mono|consol", low) else "tiro" if flags & 4 and "helv" not in low and "arial" not in low or re.search("times|roman|serif|georgia|garamond", low) and "sans" not in low else "helv"
+        fam = "cour" if flags & 8 or re.search("cour|mono|consol", low) else "tiro" if flags & 4 and not re.search("helv|arial|sans|gothic", low) or re.search("times|roman|serif|georgia|garamond", low) and "sans" not in low else "helv"
         code = {"helv": ("helv", "hebo", "heit", "hebi"), "tiro": ("tiro", "tibo", "tiit", "tibi"), "cour": ("cour", "cobo", "coit", "cobi")}[fam][b+2*i]; font = fitz.Font(code)
         if any(not font.has_glyph(c) for c in need): font = fitz.Font("cjk") if not b else font
-        same = re.search("helv|arial|times|cour", low); return font, "" if same else f"The font {plain} could not be reused, so a close match was used."
+        same = re.search("helv|arial|nimbus|times|cour", low); return font, "" if same else f"The font {plain} could not be reused, so a close match was used."
 
     def chosen(self, look, b, i, need, text):
         """A font picked from the list. -> (font, message)"""
@@ -519,6 +537,24 @@ class Pdf:
     def carry(self, n, L, ops, zoom): return objects.picture(self, n, L, ops, zoom)
     def move_objects(self, n, L, ops, T, what="Move", **kw):
         with self.change(what): objects.change(self, n, L, ops, T, **kw)
+    def lift(self, n, L, ops): return {"data": objects.alone(self, n, L, ops), "M": L.M, "box": L.box(ops), "size": L.size}
+    def place_things(self, n, c, T):
+        with self.change("Paste"): objects.place(self, n, c["data"], c["M"], T)
+    def settle(self, n, xrefs):
+        """Make markups part of the page: what they look like is drawn in the page, and they are gone from the list."""
+        with self.change("Make part of the page"):
+            order = [int(x) for x in re.findall(r"(\d+) 0 R", self._refs(self.doc[n])[1])]; done = 0
+            for x in [x for x in order if x in set(xrefs)]:
+                t, v = self.doc.xref_get_key(x, "AP/N")
+                if t != "xref" or not self.doc.xref_is_stream(int(v.split()[0])): continue
+                f = int(v.split()[0]); nums = lambda k, src: [float(q) for q in re.findall(r"-?\d*\.?\d+(?:[eE][-+]?\d+)?", self.doc.xref_get_key(src, k)[1])]; b, m, r = nums("BBox", f), nums("Matrix", f), nums("Rect", x); m = tuple(m) if len(m) == 6 else G.ID
+                if len(b) != 4 or len(r) != 4: continue
+                q = G.bbox([G.app(m, p) for p in ((b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3]))]); sx = abs(r[2]-r[0])/q[2] if q[2] > 1e-6 else 1; sy = abs(r[3]-r[1])/q[3] if q[3] > 1e-6 else 1
+                self.doc.xref_set_key(f, "Subtype", "/Form"); self.doc.xref_set_key(f, "Type", "/XObject"); objects.stamp(self, n, f, (sx, 0, 0, sy, min(r[0], r[2])-q[0]*sx, min(r[1], r[3])-q[1]*sy)); self._drop(n, x); done += 1
+            return done
+    def drop_link(self, n, xref):
+        with self.change("Delete link"):
+            p = self.doc[n]; l = next((l for l in p.get_links() if l["xref"] == xref), None); l and p.delete_link(l)
     def restyle(self, n, units, **kw):
         """Change the font, size or color of words in the page. -> message"""
         note = ""

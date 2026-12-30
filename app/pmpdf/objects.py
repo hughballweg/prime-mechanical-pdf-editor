@@ -274,9 +274,10 @@ class Layout:
             root(("o", i))
             if o.group is not None: up[root(("o", i))] = root(("g", o.group))
             if o.kind == "text":
-                for p in o.name:
-                    for u in grid.get((int(p[0]//C), int(p[1]//C)), ()):
-                        if any(_in(q, p) for q in units[u]["quads"]): up[root(("o", i))] = root(("u", u)); break
+                tall = min(o.box[2], o.box[3])
+                for p in o.name:  # where pieces of different sizes overlap, the one as tall as these letters
+                    U = [u for u in grid.get((int(p[0]//C), int(p[1]//C)), ()) if any(_in(q, p) for q in units[u]["quads"])]
+                    if U: u = min(U, key=lambda u: abs(math.log(max(tall, .1)/max(.1, G.dist(units[u]["quads"][0][0], units[u]["quads"][0][3]))))); up[root(("o", i))] = root(("u", u))
         sets = {}
         for k in list(up): sets.setdefault(root(k), []).append(k)
         self.objects = []
@@ -367,15 +368,15 @@ def _gap(ops, i):
 
 
 def change(pdf, n, L, ops, T, copy=False, order=0):
-    """Move, stretch or turn things by T (base space), or take them off the page when T is None. order 1 puts them in front of everything, -1 behind."""
+    """Move, stretch or turn things by T (base space), or take them off the page when T is None. T can also be {thing: its own move}. order 1 puts them in front of everything, -1 behind."""
     page = pdf.doc[n]; d = opened(pdf.doc, page); info = finder(pdf.doc, page.xref); ops = {i for i in ops if i < len(L.ops) and not L.ops[i].hidden and L.ops[i].box is not None}
     if d != L.data: raise ValueError("This page changed. Please try again.")
     R, w = read(d, info, ops)
     if w["wrap"] or w["missing"]: d = b"q\n"+balanced(d)+b"\nQ\n"; R, w = read(d, info, ops)
-    back = inv(L.M); P = mul(L.M, mul(T, back)) if T else None; cuts, far = [], []
+    back = inv(L.M); P = {i: mul(L.M, mul(T[i] if isinstance(T, dict) else T, back)) for i in ops} if T else None; cuts, far = [], []
     for i, o in enumerate(R): o.org = L.ops[i].org
     for i in sorted(ops):
-        o = R[i]; snip = _snip(d, o, P) if T else b""
+        o = R[i]; snip = _snip(d, o, P[i]) if T else b""
         if order or copy: far.append(snip)
         if copy: continue
         put = b"" if order else snip
@@ -414,6 +415,23 @@ def prune(d):
         elif stack and (op in SHOW and any(k in "sh" for k, _, _ in A) or op in PAINT and op != b"n" or op in (b"Do", b"sh", b"BI", b"BMC", b"BDC", b"EMC")): stack[-1][1] = True
     for a, b in reversed(cuts): d = d[:a]+b" "+d[b:]
     return d
+def alone(pdf, n, L, ops):
+    """A one-page file holding just these things, ready to be put on another page or in another file."""
+    t = pdf.one_page(n); page = t[0]; d = opened(t, page); R, _ = read(d, finder(t, page.xref), set(ops))
+    for i, o in enumerate(R): o.org = L.ops[i].org
+    s = b"".join(_snip(d, R[i], G.ID) for i in sorted(ops) if not L.ops[i].hidden); x = t.get_new_xref(); t.update_object(x, "<<>>"); t.update_stream(x, s); t.xref_set_key(page.xref, "Contents", f"{x} 0 R"); page = t.reload_page(page); page.clean_contents(); return t.tobytes(garbage=3, deflate=True)
+def place(pdf, n, data, M, T):
+    """Put a page made by alone() on page n. M is the matrix of the page it came from, T the move on the sheet."""
+    doc = pdf.doc; s = fitz.open(stream=data, filetype="pdf"); doc.insert_pdf(s, annots=False, links=False); p = doc[len(doc)-1]; body = p.read_contents(); mb = p.mediabox; res = doc.xref_get_key(p.xref, "Resources")[1]; f = doc.get_new_xref()
+    doc.update_object(f, f"<</Type/XObject/Subtype/Form/BBox[{f6(mb.x0)} {f6(mb.y0)} {f6(mb.x1)} {f6(mb.y1)}]/Resources {res if res != 'null' else '<<>>'}>>"); doc.update_stream(f, body, new=1); doc.delete_page(len(doc)-1); stamp(pdf, n, f, mul(pdf.M(doc[n]), mul(T, inv(M))))
+def stamp(pdf, n, f, P):
+    """Draw a form on top of page n, through a matrix in PDF space."""
+    doc = pdf.doc; page = doc[n]; r = _res(doc, page)
+    t, v = doc.xref_get_key(r, "Resources")
+    if t == "xref": doc.xref_set_key(r, "Resources", doc.xref_object(int(v.split()[0]), compressed=True))   # its own copy: other pages may use the same one
+    if doc.xref_get_key(r, "Resources/XObject")[0] == "xref": q = int(doc.xref_get_key(r, "Resources/XObject")[1].split()[0]); doc.xref_set_key(r, "Resources/XObject", doc.xref_object(q, compressed=True))
+    if doc.xref_get_key(r, "Resources/XObject")[0] == "null": doc.xref_set_key(r, "Resources/XObject", "<<>>")
+    name = f"PMx{f}"; doc.xref_set_key(r, f"Resources/XObject/{name}", f"{f} 0 R"); d = b"q\n"+balanced(doc[n].read_contents())+b"\nQ\nq "+mat(P)+b" cm /"+name.encode()+b" Do Q\n"; x = doc.get_new_xref(); doc.update_object(x, "<<>>"); doc.update_stream(x, d, new=1); doc.xref_set_key(page.xref, "Contents", f"{x} 0 R")
 def picture(pdf, n, L, ops, zoom):
     """Just these things on a clear background, to show while they are dragged. -> (pixmap, box)"""
     t = pdf.one_page(n); page = t[0]; d = opened(t, page); R, _ = read(d, finder(t, page.xref), set(ops))

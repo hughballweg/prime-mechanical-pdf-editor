@@ -214,7 +214,7 @@ class View(QAbstractScrollArea):
     @staticmethod
     def knobs(b): c = b.center(); return [b.topLeft(), QPointF(c.x(), b.top()), b.topRight(), QPointF(b.right(), c.y()), b.bottomRight(), QPointF(c.x(), b.bottom()), b.bottomLeft(), QPointF(b.left(), c.y())]
     @staticmethod
-    def sizable(a): return "box" in a and a["type"] != "ref" and not (a["type"] == "other" and a.get("kind") == "Note")
+    def sizable(a): return "box" in a and not a.get("lock") and a["type"] != "ref" and not (a["type"] == "other" and a.get("kind") == "Note")
 
     def misspelled(self, n):
         """Words printed on the page that are not in the word list: (box, word, index)"""
@@ -433,7 +433,7 @@ class View(QAbstractScrollArea):
                     if near(c) and self.roomy(f['box'], i): return i
         if len(self.sel) != 1 or not self.rects[self.sel_page]: return None
         a = next((x for x in self.marks(self.sel_page) if x["xref"] == self.sel[0]), None)
-        if not a: return None
+        if not a or a.get("lock"): return None
         r = self.rect(self.sel_page); s = self.z*UNIT
         if a.get("tip") and not a.get("cloud") and near(r.topLeft()+QPointF(a["tip"][0]*s, a["tip"][1]*s)): return ("tip", 0)
         if a.get("pts") and a["type"] != "count":
@@ -516,7 +516,7 @@ class View(QAbstractScrollArea):
     def press_mark(self, a, n, p, shift):
         if shift and self.sel_page == n: self.pick([v for v in self.sel if v != a["xref"]] if a["xref"] in self.sel else self.sel+[a["xref"]], n)
         elif a["xref"] not in self.sel or self.sel_page != n: self.pick([a["xref"]], n)
-        ms = [m for m in self.marks(n) if m["xref"] in self.sel]
+        ms = [m for m in self.marks(n) if m["xref"] in self.sel and not m.get("lock")]
         if ms: self.drag = {"what": "move", "page": n, "old": ms, "new": copy.deepcopy(ms), "from": p}
 
     # ------------------------------------------------------------ things in the page itself
@@ -797,7 +797,7 @@ class View(QAbstractScrollArea):
             else: self.delete_picked()
         elif step and self.ob: f = 10 if e.modifiers() & Qt.ShiftModifier else 1; self.move_things((1, 0, 0, 1, step[0]*f, step[1]*f))
         elif step and self.sel:
-            f = (10 if e.modifiers() & Qt.ShiftModifier else 1); ms = [m for m in self.marks(self.sel_page) if m["xref"] in self.sel]; new = copy.deepcopy(ms); [G.transform(a, (1, 0, 0, 1, step[0]*f, step[1]*f)) for a in new]; self.sel = self.pdf.set_marks(self.sel_page, new, ms)
+            f = (10 if e.modifiers() & Qt.ShiftModifier else 1); ms = [m for m in self.marks(self.sel_page) if m["xref"] in self.sel and not m.get("lock")]; new = copy.deepcopy(ms); locked = [q for q in self.sel if q not in {m["xref"] for m in ms}]; [G.transform(a, (1, 0, 0, 1, step[0]*f, step[1]*f)) for a in new]; self.sel = (self.pdf.set_marks(self.sel_page, new, ms) if new else [])+locked
         elif k == Qt.Key_PageDown or step == (1, 0) and self.horizontalScrollBar().maximum() == 0: self.go(self.cur+(2 if "two" in self.mode else 1))
         elif k == Qt.Key_PageUp or step == (-1, 0) and self.horizontalScrollBar().maximum() == 0: self.go(self.cur-(2 if "two" in self.mode else 1))
         elif k == Qt.Key_Home: self.go(0)
@@ -810,7 +810,11 @@ class View(QAbstractScrollArea):
     def delete_picked(self):
         if self.ob: self.move_things(None, "Delete")
         elif self.fsel: n, x = self.fsel; self.fsel = None; self.pdf.delete_field(n, x)
-        elif self.sel: s, self.sel = self.sel, []; self.pdf.remove_marks(self.sel_page, s); self.picked.emit()
+        elif self.sel:
+            keep = [m["xref"] for m in self.marks(self.sel_page) if m["xref"] in self.sel and m.get("lock")]; s = [q for q in self.sel if q not in keep]; self.sel = []
+            if s: self.pdf.remove_marks(self.sel_page, s)
+            if keep: self.note.emit("Locked items stay. Right-click one and untick Locked in place first.")
+            self.picked.emit()
 
     # ------------------------------------------------------------ typing on the page
     def place_editors(self):
