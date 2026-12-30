@@ -1,5 +1,11 @@
 # What's new
 
+## 1.10.1
+
+- Fixed: a window could stop responding while you moved it, most of all with two windows open or when moving to another monitor. The slow redrawing now waits until you let go.
+- Fixed: a page moved to a monitor with different scaling is drawn again, so it stays sharp.
+- Fixed: closing a second window could, in rare cases, bring the program down later.
+
 ## 1.10.0
 
 - Fixed: words that only sit side by side, such as a sheet number next to a scale, are no longer treated as one piece of text.

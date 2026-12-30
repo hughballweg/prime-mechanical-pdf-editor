@@ -51,9 +51,9 @@ jobs:
           New-Item -ItemType Directory -Force "\tmp\w\ui" > $null
       - name: Every check on the installed program
         run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_engine t_ui1 t_ui2 t_ui3 t_ui4 t_ui5 t_ui6 t_sign t_update t_pages t_preview t_draw t_menu; exit $LASTEXITCODE'
-      - name: The window's buttons, with a real mouse
+      - name: The window buttons and two windows, with a real mouse
         if: always()
-        run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_frame; exit $LASTEXITCODE'
+        run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_frame t_two; exit $LASTEXITCODE'
       - name: The program starts from its icon
         if: always()
         run: |

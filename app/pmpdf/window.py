@@ -92,7 +92,7 @@ class Doc(QWidget):
 
 
 class Window(QMainWindow):
-    win = None; ALL = []
+    win = None; ALL = []; moving = False
     def __init__(self, home=HOME, like=None):
         super().__init__(); self.home = home; os.makedirs(os.path.join(home, "recovery"), exist_ok=True); self.cfg = {"name": "", "styles": {}, "recent": [], "stay": False, "signs": {}, "stamps": [], "ids": []}; Window.ALL.append(self)
         self.fresh = not os.path.exists(os.path.join(home, "settings.json"))
@@ -115,7 +115,7 @@ class Window(QMainWindow):
     def fixed(self, w, wide=None, high=None): self.dye(lambda: (wide and w.setFixedWidth(self.px(wide)), high and w.setFixedHeight(self.px(high)))); return w
     def bar_scale(self):
         """How large the toolbars are: as chosen, or by the room there is. Never so large that the top bar runs out of space."""
-        w = self.width(); s = self.cfg.get("bar_size") or (1 if w < 1700 else 1.15 if w < 2300 else 1.3 if w < 3000 else 1.5); return max(1, min(s, w/1180))
+        w = self.width(); s = self.cfg.get("bar_size") or (1 if w < 1700 else 1.15 if w < 2300 else 1.3 if w < 3000 else 1.5); return max(u for u in (1, 1.15, 1.3, 1.5) if u == 1 or u <= s and w >= 1300*u)
     def rescale(self):
         self.look_ = (self.u, self.gap()); keep = []
         for f in self.dyed:
@@ -170,10 +170,20 @@ class Window(QMainWindow):
     def flip_rail(self): self.cfg["slim"] = not self.slim; self.fit_rail()
     def fit_rail(self):
         """Labels show when there is room, and the choice made with the arrow wins."""
-        self.u = self.bar_scale(); self.look_ != (self.u, self.gap()) and self.rescale()
+        if not self.isVisible(): self.regrow(False)
+        elif self.look_ != (self.bar_scale(), self.gap()): self.gt.start(40)   # never in the middle of a resize: it takes a moment
         slim = self.cfg.get("slim", None); slim = self.width() < 1180 if slim is None else slim
         if slim != self.slim: self.slim = slim; self.rail.setFixedWidth(self.px(54) if slim else max(self.cfg.get("rail_w", 0), self.px(124)) if self.cfg.get("rail_w") else self.px(158)); [self.stack.widget(i).wide(not slim) for i in range(self.stack.count())]; self.b_slim.setText("" if slim else "  Hide labels"); self.b_slim.setToolTip("Show labels" if slim else "Hide labels"); self.b_slim.setIcon(icon("wider" if slim else "narrower", self.px(20), "dim", "dim"))
         room = (self.width()-(148 if self.win else 0))/self.u; tight = room < 1240; self.mark.setVisible(not tight); self.b_open.setVisible(not tight); small = room < 1130; self.b_print.setVisible(bool(self.doc) and not small); self.b_gear.setVisible(not self.doc); self.b_set.setVisible(room >= 1040); fm = QFontMetrics(face(self.px(15), QFont.Medium)); [b.setFixedWidth(fm.horizontalAdvance(b.text())+self.px(14 if small else 20 if tight else 28)) for b in (*self.tabs.values(), self.b_set)]
+    def regrow(self, fit=True):
+        if Window.moving: return
+        self.u = self.bar_scale()
+        if self.look_ != (self.u, self.gap()): self.rescale(); fit and (self.fit_rail(), self.put_floats())
+    def held(self, on):
+        """The mouse holds a window to move or resize it. Slow work waits until it lets go, so the window keeps up with the mouse."""
+        Window.moving = on
+        if not on:
+            for w in list(Window.ALL): w.gt.start(40); w.tq.start(60); w.view and w.view.timer.start(0)
     def resizeEvent(self, e): super().resizeEvent(e); hasattr(self, "toast") and self.fit_rail()
     def showEvent(self, e): super().showEvent(e); self.win and self.win.changed(); tint_title(self)
     def changeEvent(self, e):
@@ -244,7 +254,7 @@ class Window(QMainWindow):
             if key == "marks": self.mpage = p; self.sstack.addWidget(p); self.sstack.addWidget(self.draw)
             else: self.pi[key] = p; self.pstack.addWidget(p)
         b = QPixmap(304, 304); b.fill(Qt.transparent); b.setDevicePixelRatio(2); self.blank = QIcon(b)
-        self.thumbs = Thumbs(); t = self.thumbs; t.dropped.connect(self.drop_thumbs); t.itemClicked.connect(lambda i: self.view and self.view.go(i.data(Qt.UserRole))); t.verticalScrollBar().valueChanged.connect(lambda: self.tq.start(20)); t.setContextMenuPolicy(Qt.CustomContextMenu); t.customContextMenuRequested.connect(lambda p: self.menu_for("pages").exec(t.mapToGlobal(p))); self.tq = QTimer(self, singleShot=True, timeout=self.draw_thumbs); t.viewport().installEventFilter(self); page("pages", "Pages", t, ("insert", "Add pages", lambda: self.menu_for("insert").exec(self.cursor().pos())), ("rotR", "Rotate right", lambda: self.run("rotR")), ("trash", "Delete pages", lambda: self.run("delpages")))
+        self.thumbs = Thumbs(); t = self.thumbs; t.dropped.connect(self.drop_thumbs); t.itemClicked.connect(lambda i: self.view and self.view.go(i.data(Qt.UserRole))); t.verticalScrollBar().valueChanged.connect(lambda: self.tq.start(20)); t.setContextMenuPolicy(Qt.CustomContextMenu); t.customContextMenuRequested.connect(lambda p: self.menu_for("pages").exec(t.mapToGlobal(p))); self.tq = QTimer(self, singleShot=True, timeout=self.draw_thumbs); self.gt = QTimer(self, singleShot=True, timeout=self.regrow); t.viewport().installEventFilter(self); page("pages", "Pages", t, ("insert", "Add pages", lambda: self.menu_for("insert").exec(self.cursor().pos())), ("rotR", "Rotate right", lambda: self.run("rotR")), ("trash", "Delete pages", lambda: self.run("delpages")))
         self.toc = QTreeWidget(); self.toc.setHeaderHidden(True); self.toc.itemClicked.connect(lambda i: self.view and i.data(0, Qt.UserRole)[1] > 0 and self.view.go(i.data(0, Qt.UserRole)[1]-1, 0)); self.toc.setContextMenuPolicy(Qt.CustomContextMenu); self.toc.customContextMenuRequested.connect(self.toc_menu); page("toc", "Bookmarks", self.toc, ("add", "Add a bookmark here", lambda: self.run("addmark")), ("edit", "Rename", lambda: self.toc_edit("name")), ("trash", "Delete bookmark", lambda: self.toc_edit("del")))
         self.mlist = QListWidget(); self.mlist.setWordWrap(True); self.mlist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.mlist.itemClicked.connect(self.to_mark); self.mlist.itemDoubleClicked.connect(lambda i: self.comment(*self.mark_of(i))); self.mfilter = QLineEdit(); self.mfilter.setPlaceholderText("Filter comments"); self.mfilter.textChanged.connect(lambda: self.fill_marks()); fb = QWidget(); fl = QHBoxLayout(fb); fl.setContentsMargins(12, 0, 12, 8); fl.addWidget(self.mfilter); self.mcards = Cards(self.mlist, True); self.mcards.trash.connect(self.drop_mark); self.mlist.setItemDelegate(self.mcards); self.mlist.setResizeMode(QListView.Adjust); self.mlist.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel); self.mt = QTimer(self, singleShot=True, timeout=self.fill_marks); page("marks", "Comments", self.mlist, ("sheet", "Export list to a spreadsheet", lambda: self.run("csv")), ("close", "Hide comments", lambda: self.show_panel("marks", True)), extra=fb)
         self.slist = QListWidget(); self.slist.setWordWrap(True); self.slist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.slist.itemClicked.connect(lambda i: self.show_hit(i.data(Qt.UserRole))); page("search", "Search results", self.slist)
@@ -603,6 +613,7 @@ class Window(QMainWindow):
     # crash recovery
     def rpath(self, d): return os.path.join(self.home, "recovery", d.tok)
     def recover_save(self):
+        if Window.moving: QTimer.singleShot(3000, self.recover_save); return
         for i in range(1, self.body.count()):
             d = self.body.widget(i)
             if d.pdf.dirty and d.saved_rev != d.pdf.rev and not d.pdf.keep_pw and not (d.view.editor or d.view.fedit or d.view.drag):
@@ -974,7 +985,7 @@ class Window(QMainWindow):
         if g != t.gridSize(): t.setGridSize(g); [t.item(i).setSizeHint(QSize(g.width()-2, g.height()-4)) for i in range(t.count())]
     def thumb_item(self, i): it = QListWidgetItem(self.blank, str(i+1)); g = self.thumbs.gridSize(); it.setSizeHint(QSize(g.width()-2, g.height()-4)); it.setData(Qt.UserRole, i); it.setTextAlignment(Qt.AlignHCenter); it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled); it.setData(Qt.UserRole+1, -1); return it
     def draw_thumbs(self):
-        if not self.doc or not self.thumbs.isVisible(): return
+        if Window.moving or not self.doc or not self.thumbs.isVisible(): return
         t, start = self.thumbs, time.time(); area = t.viewport().rect().adjusted(0, -100, 0, 200); rev = f"{self.pdf.rev} {theme.C['accent']}"
         for i in range(t.count()):
             it = t.item(i)

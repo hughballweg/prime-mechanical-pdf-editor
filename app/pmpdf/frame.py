@@ -19,6 +19,7 @@ if WIN:
     get_.argtypes, get_.restype = [W.HWND, ctypes.c_int], LR; set_.argtypes, set_.restype = [W.HWND, ctypes.c_int, LR], LR
     U.SetWindowPos.argtypes = [W.HWND, W.HWND] + [ctypes.c_int]*4 + [W.UINT]; U.IsZoomed.argtypes = [W.HWND]; U.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]; U.ScreenToClient.argtypes = [W.HWND, ctypes.POINTER(W.POINT)]; U.GetClientRect.argtypes = [W.HWND, ctypes.POINTER(W.RECT)]
     U.MonitorFromRect.argtypes, U.MonitorFromRect.restype = [ctypes.POINTER(W.RECT), W.DWORD], ctypes.c_void_p; U.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(Monitor)]
+    U.ShowWindow.argtypes = [W.HWND, ctypes.c_int]; U.TrackMouseEvent.argtypes = [ctypes.POINTER(Track)]; DWM.DwmIsCompositionEnabled.argtypes = [ctypes.POINTER(W.BOOL)]
     DWM.DwmExtendFrameIntoClientArea.argtypes = [W.HWND, ctypes.POINTER(Margins)]
 
 
@@ -81,6 +82,7 @@ class Frame:
                 r.left, r.top, r.right, r.bottom = max(r.left, a.left), max(r.top, a.top), min(r.right, a.right), min(r.bottom, a.bottom)
                 if r.bottom == i.all.bottom: r.bottom -= 1  # room to bring back a hidden taskbar
             return True, 0
+        if k in (0x0231, 0x0232): self.win.held(k == 0x0231); return None  # a move or resize with the mouse starts, ends
         if k == 0x0084:
             z = self.zone(self.local(m.lParam), self.win.width(), self.win.height(), bool(U.IsZoomed(h)) or self.full); return (True, z) if z != 1 else None
         if k in (0x00A0, 0x00A1, 0x00A2, 0x00A3):  # the full size button is Windows' own here, so it can offer its layouts

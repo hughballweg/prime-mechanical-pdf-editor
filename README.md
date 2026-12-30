@@ -41,7 +41,7 @@ python t_draw.py
 python t_menu.py
 ```
 
-Every push to `main` also builds the installer at GitHub, installs it on a real Windows machine there, and runs all of these plus `t_frame.py`, which tries the window's buttons with a real mouse. See the Actions tab. Each run keeps its installer under "Artifacts" for 90 days. When the version in `app/pmpdf/__init__.py` is new and every check passes, the installer is published on the Releases page with its notes from `CHANGES.md`. The same version number is also in `src/`.
+Every push to `main` also builds the installer at GitHub, installs it on a real Windows machine there, and runs all of these plus `t_frame.py` and `t_two.py`, which try the window's buttons and move two windows about with a real mouse. See the Actions tab. Each run keeps its installer under "Artifacts" for 90 days. When the version in `app/pmpdf/__init__.py` is new and every check passes, the installer is published on the Releases page with its notes from `CHANGES.md`. The same version number is also in `src/`.
 
 Each line of output starts with PASS or FAIL. The tests run on Linux and write to `/tmp`.
 
