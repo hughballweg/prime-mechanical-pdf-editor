@@ -46,6 +46,7 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "screen size stays: $_" }
           Start-Process "got/Installer/Prime Mechanical PDF Editor Setup.exe" -ArgumentList "/S" -Wait
           $d = "$env:LOCALAPPDATA\Programs\Prime Mechanical PDF Editor"; if (!(Test-Path "$d\Prime Mechanical PDF Editor.exe")) { throw "not installed" }
+          foreach ($k in "PrimeMechanical.pdf", "Applications\Prime Mechanical PDF Editor.exe") { $i = (Get-ItemProperty "HKCU:\Software\Classes\$k\DefaultIcon")."(default)"; if ($i -ne "$d\app\pdf.ico" -or !(Test-Path $i)) { throw "PDF files have the wrong icon: $i" } }
           "PM_INSTALLED=$d" >> $env:GITHUB_ENV; "PM_QTTEST=$pwd\got\qttest" >> $env:GITHUB_ENV; "PYTHONIOENCODING=utf-8" >> $env:GITHUB_ENV
           New-Item -ItemType Directory -Force "\tmp\w\ui" > $null
       - name: Every check on the installed program

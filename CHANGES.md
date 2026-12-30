@@ -1,5 +1,13 @@
 # What's new
 
+## 1.8.0
+
+- Add from open files: put pages from one open PDF before or after any page in another. It's on the Pages tab, and it includes changes you haven't saved yet.
+- Combine can add the PDFs you have open.
+- The program looks for new versions every 10 minutes while it is open, so there is no need to restart it. You can change how often in Settings.
+- If an even newer version comes out while one waits to be installed, the program gets that one instead.
+- New icons: the program has a blue tile with the P, and PDF files show a page with a red PDF label.
+
 ## 1.7.0
 
 - Drag pages in the Pages sidebar to rearrange them. A blue line shows where the page will land. Hold Ctrl or Shift to choose several and move them together, and press Ctrl+Z to put them back.

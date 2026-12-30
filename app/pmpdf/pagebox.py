@@ -326,10 +326,18 @@ class MoveBox(PageBox):
 
 class InsertBox(PageBox):
     title, ok, hint = "Insert pages", "Insert", "Choose which pages to bring in, and where they go."
-    def __init__(self, win, src, ranges, cur, total): self.here = (total, cur); super().__init__(win, src, ranges, range(len(src)))
-    def build(self): self.pages_row("Pages to insert"); self.where_row(*self.here); self.row("c", "Markups", combo(MARKS)); self.row("t", "Direction", combo(TURNS))
+    def __init__(self, win, src, ranges, cur, total, opens=()):
+        """opens: the other open files to choose from. src is then the first of them."""
+        self.here = (total, cur); self.opens = list(opens)
+        if self.opens: self.title = "Add from open files"
+        super().__init__(win, src, ranges, range(len(src)))
+    def swap(self, i):
+        s = self.opens[i]; self.src = self.strip.src = s; self.strip.pics = {}; self.strip.cur = -1; self.strip.resizeEvent(None); self.strip.horizontalScrollBar().setValue(0); f = self.ws["p"]; f.src = s; self.view.at = 0; f.e.setText(""); f.put(range(len(s)))
+    def build(self):
+        if self.opens: c = combo([(s.name, i) for i, s in enumerate(self.opens)]); c.setMinimumWidth(120); c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.row("s", "From", c); c.currentIndexChanged.connect(self.swap)
+        self.pages_row("Pages to insert"); self.where_row(*self.here); self.row("c", "Markups", combo(MARKS)); self.row("t", "Direction", combo(TURNS))
     def arrange(self): self.show_row("a", self.v("w") in ("after", "before"))
-    def cards(self, n): f, k = self.src.names[n]; return [Card(self.src, n, f"{f}, page {k+1}", self.turn(), self.bare())]
+    def cards(self, n): f, k = self.src.names[n] if self.src.names else (self.src.name, n); return [Card(self.src, n, f"{f}, page {k+1}", self.turn(), self.bare())]
     def summary(self): return f"{many(len(self.pages()))} will go {self.spot_text()} of this file." if self.spot() in (0, self.total) else f"{many(len(self.pages()))} will go {self.spot_text()}."
 
 
@@ -352,11 +360,16 @@ class ReplaceBox(PageBox):
 
 class CombineBox(OrderBox):
     """The list of files to combine, with a picture of the chosen one."""
-    def __init__(self, *a):
-        self.srcs = {}; self.view = Viewer(); super().__init__(*a); self.setMinimumWidth(820); self.side.addWidget(self.view, 1); self.list.currentItemChanged.connect(lambda *_: self.look()); self.view.moved.connect(lambda i: self.draw()); self.list.setCurrentRow(0); self.draw()
+    def __init__(self, *a, others=()):
+        """others: (name, a function that gives a file) for each PDF that is open."""
+        self.srcs = {}; self.view = Viewer(); self.others = others; super().__init__(*a); self.setMinimumWidth(820); self.side.addWidget(self.view, 1); self.list.currentItemChanged.connect(lambda *_: self.look()); self.view.moved.connect(lambda i: self.draw()); self.list.setCurrentRow(0); self.draw()
+        if others:
+            b = QToolButton(objectName="choose"); b.setText("Add open files"); b.setPopupMode(QToolButton.InstantPopup); m = QMenu(b); b.setMenu(m); self.buttons.insertWidget(1, b)
+            for t, f in others: m.addAction(t).triggered.connect(lambda _=0, f=f: self.add([f()]))
+            if len(others) > 1: m.addSeparator(); m.addAction("All open files").triggered.connect(lambda: self.add([f() for _, f in others]))
     def add(self, fs):
         n = self.list.count(); super().add(fs)
-        if self.list.count() > n: self.list.setCurrentRow(n)
+        if self.list.count() > n: self.list.clearSelection(); self.list.setCurrentRow(n)
     def look(self): self.view.at = 0; self.draw()
     def source(self, f):
         if f not in self.srcs:

@@ -13,12 +13,12 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 ManifestDPIAware true
 BrandingText " "
-VIProductVersion "1.7.0.0"
+VIProductVersion "1.8.0.0"
 VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "FileDescription" "${NAME} setup"
 VIAddVersionKey "CompanyName" "Prime Mechanical"
 VIAddVersionKey "LegalCopyright" "Prime Mechanical"
-VIAddVersionKey "FileVersion" "1.7.0"
+VIAddVersionKey "FileVersion" "1.8.0"
 !define MUI_ICON "prime.ico"
 !define MUI_UNICON "prime.ico"
 !define MUI_HEADERIMAGE
@@ -67,10 +67,11 @@ Section
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
   CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "Software\Classes\PrimeMechanical.pdf" "" "PDF document"
-  WriteRegStr HKCU "Software\Classes\PrimeMechanical.pdf\DefaultIcon" "" "$INSTDIR\${EXE},0"
+  WriteRegStr HKCU "Software\Classes\PrimeMechanical.pdf\DefaultIcon" "" "$INSTDIR\app\pdf.ico"
   WriteRegStr HKCU "Software\Classes\PrimeMechanical.pdf\shell\open\command" "" '"$INSTDIR\${EXE}" "%1"'
   WriteRegStr HKCU "Software\Classes\.pdf\OpenWithProgids" "PrimeMechanical.pdf" ""
   WriteRegStr HKCU "Software\Classes\Applications\${EXE}" "FriendlyAppName" "${NAME}"
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE}\DefaultIcon" "" "$INSTDIR\app\pdf.ico"
   WriteRegStr HKCU "Software\Classes\Applications\${EXE}\shell\open\command" "" '"$INSTDIR\${EXE}" "%1"'
   WriteRegStr HKCU "Software\Classes\Applications\${EXE}\SupportedTypes" ".pdf" ""
   WriteRegStr HKCU "Software\PrimeMechanical\PDFEditor\Capabilities" "ApplicationName" "${NAME}"
@@ -78,7 +79,7 @@ Section
   WriteRegStr HKCU "Software\PrimeMechanical\PDFEditor\Capabilities\FileAssociations" ".pdf" "PrimeMechanical.pdf"
   WriteRegStr HKCU "Software\RegisteredApplications" "${NAME}" "Software\PrimeMechanical\PDFEditor\Capabilities"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${NAME}"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.7.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.8.0"
   WriteRegStr HKCU "${KEY}" "Publisher" "Prime Mechanical"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"

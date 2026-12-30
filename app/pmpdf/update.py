@@ -1,5 +1,5 @@
 """New versions: notice one, fetch it quietly, check it, and hand over to the small window that puts it in (src/updater.c)."""
-import hashlib, json, os, re, shutil, subprocess, sys, threading, urllib.error, urllib.request, zipfile
+import datetime, hashlib, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request, zipfile
 from PySide6.QtCore import QObject, Signal
 from . import __version__
 from .engine import write_file
@@ -78,15 +78,26 @@ def fetch(o, folder, step=lambda f: None):
 class Updater(QObject):
     """Looks and downloads on its own thread. State: "", looking, loading, ready."""
     changed = Signal(); said = Signal(str)
-    def __init__(self, home): super().__init__(); self.home, self.dir = home, os.path.join(home, "update"); self.state, self.o, self.part, self.exe, self.log = "", None, 0, None, None
+    def __init__(self, home): super().__init__(); self.home, self.dir = home, os.path.join(home, "update"); self.state, self.o, self.part, self.exe, self.log = "", None, 0, None, None; self.tried = self.when = None; self.busy = False
     def look(self, tell=False):
         """tell: the person asked, so always answer."""
-        if self.state == "ready": self.changed.emit(); return
+        if self.state == "ready":
+            if tell: self.changed.emit()
+            elif not self.busy: self.busy = True; self.tried = time.monotonic(); threading.Thread(target=self._newer, daemon=True).start()
+            return
         if self.state: tell and self.said.emit("Looking for a new version." if self.state == "looking" else f"Version {self.o['version']} is downloading, {self.part:.0%} done. It says so here when it is ready."); return
-        self.state = "looking"; threading.Thread(target=self._go, args=(tell,), daemon=True).start()
-    def _go(self, tell):
+        self.state = "looking"; self.tried = time.monotonic(); threading.Thread(target=self._go, args=(tell,), daemon=True).start()
+    def due(self, minutes): return self.tried is None or time.monotonic()-self.tried >= minutes*60-5
+    def _newer(self):
+        """One version waits to be installed. If a newer one has come out since, fetch that one instead."""
         try:
-            self.o = latest()
+            o = latest(); self.when = datetime.datetime.now()
+            if o and number(o["version"]) > number(self.o["version"]): self.o = o; self.state = "looking"; self.changed.emit(); self._go(False, o)
+        except Exception as e: self.log = e
+        finally: self.busy = False
+    def _go(self, tell, o=None):
+        try:
+            self.o = o or latest(); self.when = datetime.datetime.now()
             if not self.o: self.state = ""; tell and self.said.emit(f"You have the newest version, {__version__}."); return
             self.state, self.part = "loading", 0; tell and self.said.emit(f"Version {self.o['version']} is downloading. You can keep working. It says so here when it is ready.")
             def step(f): self.part = f

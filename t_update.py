@@ -32,6 +32,11 @@ shot('update1')
 u.state=''; [os.unlink(os.path.join(HOME,'update',f)) for f in os.listdir(os.path.join(HOME,'update'))]; S['bad']=True; said.clear(); u.look(); until(lambda:u.state=='' and said); ok('a changed file is refused',u.state=='' and not [f for f in os.listdir(os.path.join(HOME,'update')) if f.endswith(('.exe','.zip'))],said); S['bad']=False
 u.look(); until(lambda:u.state=='ready'); w2=W.Window(HOME,like=w) if 'like' in W.Window.__init__.__code__.co_varnames else None
 if w2: w2.show(); w2.newer(); ok('a second window has the banner',not w2.news.isHidden())
+# left open, without a restart
+W.Window.told=True; pops.clear(); u.tried-=9*60; n=len(S['ranges']); S['asked']=0; w.cfg['updates_every']=10; seen_=[]; k0=u.look; u.look=lambda tell=False:seen_.append(1); W.Window.look_again(); ok('waits until it is time',not seen_); u.tried-=60; W.Window.look_again(); ok('then looks by itself',seen_==[1]); w.cfg['updates_every']=0; W.Window.look_again(); ok('or only when it opens',seen_==[1]); w.cfg['updates_every']=10; w.cfg['updates']=False; W.Window.look_again(); ok('or never',seen_==[1]); w.cfg['updates']=True; u.look=k0
+W.Window.later=True; w.newer(); W.Window.look_again(); until(lambda:not u.busy); wait(60); ok('the same version does not come up twice',w.news.isHidden() and u.state=='ready' and not pops and len(S['ranges'])==n)
+u.tried-=601; S['tag']='v99.2.0'; W.Window.look_again(); until(lambda:u.state=='ready' and not u.busy and u.o['version']=='99.2.0'); wait(80); ok('a newer one takes its place and asks again',not w.news.isHidden() and '99.2.0' in w.newsl.text() and pops==[1] and os.path.exists(u.exe) and '99.2.0' in u.exe,(pops,u.state))
+from pmpdf.settings import SettingsWindow; b=SettingsWindow(w,8); b.show(); wait(100); b.grab().save('/tmp/s_setup.png'); ok('Settings says when it last looked',any('last looked at' in l.text() for l in b.findChildren(W.QLabel)) and b.values()['updates_every']==10); b.reject()
 # the window that asks, for real
 from PySide6.QtWidgets import QPushButton, QLabel
 seen={}
@@ -41,7 +46,7 @@ launched=[]; u.install=lambda: launched.append(1); QTimer.singleShot(200,lambda:
 ok('Not now does nothing, and the banner stays',not launched and w.isVisible() and not w.news.isHidden() and seen['b']==['Not now','Quit and restart'],seen.get('b')); ok('shows what is new in each version','Second new thing' in seen['t'] and 'An earlier <b>thing</b>' in seen['t'] and 'missed 2 updates' in seen['t'],seen['t'])
 W.Window.ask_update=ask; QTimer.singleShot(300,lambda:look('update2b')); W.Window.ask_update(); wait(500); ok('opens by itself','Quit and restart' in seen['b'])
 w.update_later(); ok('Later hides the banner',w.news.isHidden() and not launched); QTimer.singleShot(200,lambda:look('update2c')); seen.clear(); w.run('update'); ok('Check for updates still brings it up','Quit and restart' in seen.get('b',[])); W.Window.later=False; w.newer()
-QTimer.singleShot(200,lambda:look('news1','Close')); seen.clear(); w.show_new(True); ok('banner: what is new','99.1.0' in seen['t']); QTimer.singleShot(200,lambda:look('news2','Close')); w.c_news(); ok('Help: what is new here',U.__version__ in seen['t'] and seen['b']==['Close'],seen['t'][:80])
+QTimer.singleShot(200,lambda:look('news1','Close')); seen.clear(); w.show_new(True); ok('banner: what is new','99.2.0' in seen['t']); QTimer.singleShot(200,lambda:look('news2','Close')); w.c_news(); ok('Help: what is new here',U.__version__ in seen['t'] and seen['b']==['Close'],seen['t'][:80])
 # update now, with two files, one with unsaved changes
 for n in ('a','b'): shutil.copy(ROOT+'/app/sample.pdf',f'/tmp/w/up_{n}.pdf')
 w.open_path('/tmp/w/up_a.pdf'); wait(60); w.open_path('/tmp/w/up_b.pdf'); wait(60); last=len(w.pdf)-1; w.view.go(last); wait(40)

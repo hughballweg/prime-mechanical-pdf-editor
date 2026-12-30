@@ -36,7 +36,7 @@ TOOLS = {
     "Comment": [T["select"], T["hand"], None, ("highlight", "Highlight", "t:highlight", "U"), ("underline", "Underline", "t:underline", ""), ("strike", "Strikeout", "t:strike", ""), ("squiggly", "Squiggly", "t:squiggly", ""), None, ("cloud", "Cloud", "t:cloud", "C"), ("cloudcall", "Cloud + callout", "t:cloudcall", "Drag a cloud, then type in its text box. The arrow finds the cloud."), ("cloudref", "Cloud + note", "t:cloudref", "Drag a cloud, then type its note number"), ("polycloud", "Free cloud", "t:polycloud", ""), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), None, ("pen", "Pencil", "t:pen", "P"), ("eraser", "Eraser", "t:eraser", "Rub out pencil lines"), ("line", "Line", "t:line", "L"), ("arrow", "Arrow", "t:arrow", "A"), ("rect", "Rectangle", "t:rect", "R"), ("ellipse", "Oval", "t:ellipse", "O"), ("polyline", "Polyline", "t:polyline", ""), ("polygon", "Polygon", "t:polygon", ""), None, ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
     "Draw": [T["select"], T["hand"], ("scale", "Set scale", "scale", "Tell the program the drawing's scale"), None, ("line", "Line", "t:cad:line", "Click the start and the end, or type a length"), ("polyline", "Joined lines", "t:cad:poly", "Click each corner, press Enter to finish"), ("rect", "Box", "t:cad:rect", "Click two corners, or type a size such as 10' x 8'"), ("circle", "Circle", "t:cad:circle", "Click the center, then the edge, or type how wide it is"), ("arc", "Arc", "t:cad:arc", "Click the start, the end, then a point it passes through"), ("duct", "Duct", "t:cad:duct", "Two parallel lines, for ducts, walls and pipes"), ("offset", "Offset", "offset", "Copy what is selected at an exact distance"), None, ("length", "Dimension", "t:length", "Measure between two points (M)"), ("angle", "Angle", "t:cad:angle", "Click a leg, the corner, then the other leg"), ("perimeter", "Path", "t:perimeter", "Click each corner, double-click to finish"), ("area", "Area", "t:area", "Click each corner, double-click to finish"), ("count", "Count", "t:count", "Click each item, press Enter to finish"), None, ("compare", "Compare", "compare", "Show what changed between two versions"), ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
     "Edit": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Type new words into the page"), T["object"], ("replace", "Replace", "replace", "Find and replace words everywhere (Ctrl+H)"), ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("image", "Add picture", "addpic", ""), None, ("link", "Link", "t:linkbox", "Drag a box, then choose where it goes"), ("bookmark", "Bookmark", "addmark", "Add a bookmark to this page (Ctrl+B)"), ("attach", "Attach file", "attach", "")],
-    "Pages": [T["blank"], ("insert", "Insert file", "insfile", "Add pages from another file or a picture"), ("extract", "Extract", "extract", "Save pages as a new file"), ("split", "Split", "split", "Cut the file into several files"), ("replace", "Replace", "reppages", "Swap a page for one from another file"), ("copy", "Duplicate", "duplicate", ""), ("pages", "Move", "movepages", "Or drag pages in the Pages sidebar"), ("reverse", "Reverse", "reverse", "Turn the page order around"), ("trash", "Delete", "delpages", ""), None, ("rotL", "Rotate left", "rotL", ""), ("rotR", "Rotate right", "rotR", ""), ("crop", "Crop", "m:crop", ""), None, ("header", "Header", "header", "Header and footer"), ("bates", "Bates", "bates", "Number every page in order"), ("water", "Watermark", "watermark", ""), ("back", "Background", "background", ""), ("flatten", "Flatten", "flatten", "Make markups and fields part of the page")],
+    "Pages": [T["blank"], ("insert", "Insert file", "insfile", "Add pages from another file or a picture"), ("copy", "From open files", "insopen", "Add pages from another PDF that is open, before or after any page"), ("extract", "Extract", "extract", "Save pages as a new file"), ("split", "Split", "split", "Cut the file into several files"), ("replace", "Replace", "reppages", "Swap a page for one from another file"), ("copy", "Duplicate", "duplicate", ""), ("pages", "Move", "movepages", "Or drag pages in the Pages sidebar"), ("reverse", "Reverse", "reverse", "Turn the page order around"), ("trash", "Delete", "delpages", ""), None, ("rotL", "Rotate left", "rotL", ""), ("rotR", "Rotate right", "rotR", ""), ("crop", "Crop", "m:crop", ""), None, ("header", "Header", "header", "Header and footer"), ("bates", "Bates", "bates", "Number every page in order"), ("water", "Watermark", "watermark", ""), ("back", "Background", "background", ""), ("flatten", "Flatten", "flatten", "Make markups and fields part of the page")],
     "Form": [T["select"], ("fields", "Edit fields", "t:fields", "Move, resize, rename or delete fields"), ("detect", "Find fields", "detect", "Turn blank lines and boxes into fields"), None, ("field", "Text field", "t:f:text", ""), ("cbox", "Check box", "t:f:check", ""), ("radio", "Radio button", "t:f:radio", ""), ("drop", "Drop-down", "t:f:combo", ""), ("listbox", "List", "t:f:list", ""), ("date", "Date", "t:f:date", ""), ("button", "Button", "t:f:button", ""), ("signfield", "Signature", "t:f:sign", ""), None, ("reset", "Clear form", "reset", ""), ("import", "Import data", "importform", ""), ("export", "Export data", "exportform", ""), ("sheet", "To sheet", "formsheet", "Collect many filled forms into one spreadsheet")],
     "Protect": [("sign", "Signature", "m:sign", "Add your drawn or typed signature (G)"), ("cert", "Certify sign", "certsign", "Sign with a smart card, a token or a digital ID"), ("check", "Check", "checksign", "Check the signatures in this file and who signed"), ("authority", "Authorities", "trusted", "The certificate authorities you trust"), None, ("lock", "Password", "password", ""), ("unlock", "Unlock", "nopassword", "Take the password off"), None, ("redact", "Redact", "t:redact", "Mark what must be removed for good"), ("find", "Find && mark", "redactfind", "Mark every place a word appears"), ("trash", "Apply", "redactgo", "Remove everything that is marked"), ("broom", "Clean file", "sanitize", "Remove hidden information")],
     "Convert": [("word", "To Word", "to:word", ""), ("excel", "To Excel", "to:excel", "A workbook that looks like the page"), ("ppt", "PowerPoint", "to:ppt", ""), ("pics", "To pictures", "to:images", ""), ("txt", "To text", "to:text", ""), None, ("ocr", "OCR", "ocr", "Make scanned pages searchable"), ("shrink", "Reduce size", "shrink", "Make the file smaller"), None, ("new", "Blank PDF", "new", "Ctrl+N"), ("frompdf", "From files", "fromfiles", "Make a PDF from pictures, Word, Excel or PowerPoint files"), ("clip", "Clipboard", "fromclip", "Make a PDF from a copied picture"), ("merge", "Combine", "combine", "Join files into one PDF")],
@@ -544,10 +544,10 @@ class Window(QMainWindow):
             for it in (("save", "Save as", "saveas"), ("lock", "Save a protected copy", "password"), ("shrink", "Reduce file size", "shrink"), None, ("word", "Export to Word", "to:word"), ("excel", "Export to Excel", "to:excel"), ("ppt", "Export to PowerPoint", "to:ppt"), ("pics", "Export to pictures", "to:images"), ("txt", "Export to text", "to:text"), None, ("mail", "Email this file", "mail")): m.addSeparator() if it is None else add(*it)
         elif k == "help": add("info", "Shortcuts", "keys"); add("length", "Sample file", "sample"); add("gear", "Settings", "settings"); m.addSeparator(); add("update", "Check for updates", "update"); add("info", "What's new", "news"); add("info", "About", "about")
         elif k == "view": [add(ic, t, "v:"+ic) for ic, t in (("one", "Single page"), ("scroll", "Scrolling"), ("two", "Two pages"), ("twoscroll", "Two pages, scrolling"))]
-        elif k == "insert": add("new", "Blank page", "insblank"); add("insert", "Pages from a file", "insfile"); add("image", "A picture as a page", "insfile")
+        elif k == "insert": add("new", "Blank page", "insblank"); add("insert", "Pages from a file", "insfile"); add("copy", "Add from open files", "insopen"); add("image", "A picture as a page", "insfile")
         elif k == "crop": add("crop", "Crop by dragging a box", "t:crop"); add("reset", "Remove crop", "uncrop")
         elif k == "pages":
-            for it in (("insert", "Insert blank page", "insblank"), ("insert", "Insert from file", "insfile"), ("copy", "Duplicate", "duplicate"), ("extract", "Extract", "extract"), None, ("rotL", "Rotate left", "rotL"), ("rotR", "Rotate right", "rotR"), None, ("trash", "Delete", "delpages")): m.addSeparator() if it is None else add(*it)
+            for it in (("insert", "Insert blank page", "insblank"), ("insert", "Insert from file", "insfile"), ("copy", "Add from open files", "insopen"), ("copy", "Duplicate", "duplicate"), ("extract", "Extract", "extract"), None, ("rotL", "Rotate left", "rotL"), ("rotR", "Rotate right", "rotR"), None, ("trash", "Delete", "delpages")): m.addSeparator() if it is None else add(*it)
         elif k == "stamp":
             for t, c in self.cfg["stamps"]+STAMPS: p = QPixmap(14, 14); p.fill(QColor(c)); a = m.addAction(QIcon(p), t); a.triggered.connect(lambda _=0, t=t, c=c: self.arm("stamp", {"text": t, "color": c}))
             m.addSeparator(); add("add", "Make your own stamp", self.own_stamp)
@@ -931,6 +931,14 @@ class Window(QMainWindow):
         r = run_box(InsertBox(self, Source(out, names=names), ranges, self.view.cur, len(self.pdf)))
         if not r: return
         q = Pdf(data=out.tobytes()); q.scales = sc; self.pdf.insert_pdf(fitz.open(stream=q.extract(r["ns"], r["c"], r["t"]), filetype="pdf"), r["at"]); self.view.go(r["at"]); self.say(f"{len(r['ns'])} page{'s' if len(r['ns']) > 1 else ''} inserted.")
+    def open_pdfs(self):
+        """Every open PDF, in every window, in the order of the tabs."""
+        return [w.body.widget(i).pdf for w in self.ALL for i in range(1, w.body.count())]
+    def c_insopen(self):
+        L = [p for p in self.open_pdfs() if p is not self.pdf]
+        if not L: self.say("Open the other PDF first. Then come back to this tab and choose its pages.", 7000); return
+        S = [Source(p.doc, p.name) for p in L]; r = run_box(InsertBox(self, S[0], ranges, self.view.cur, len(self.pdf), S))
+        if r: q = L[r["s"]]; self.pdf.insert_pdf(fitz.open(stream=q.extract(r["ns"], r["c"], r["t"]), filetype="pdf"), r["at"]); self.view.go(r["at"]); self.say(f"{len(r['ns'])} page{'s' if len(r['ns']) > 1 else ''} added from {q.name}.")
     def here(self): return Source(self.pdf.doc, self.pdf.name)
     def write_files(self, L, marks="keep", turn=0):
         """Make several files in a folder. -> the folder, or None"""
@@ -1274,9 +1282,14 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
             finish()
         q.finished.connect(end); q.errorOccurred.connect(lambda e: end()); q.start("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps, lst])
     def c_combine(self):
-        b = CombineBox(self, "Combine files", [self.pdf.path] if self.pdf and self.pdf.path else [], ANY)
-        if not b.exec() or not b.files(): return
+        import shutil; tmp = tempfile.mkdtemp(prefix="pm-"); made = {}
+        def copy_of(p):   # as it is on screen, with changes that aren't saved yet
+            if p not in made: d = os.path.join(tmp, str(len(made))); os.mkdir(d); n = re.sub(r'[\\/:*?"<>|]', " ", p.name); made[p] = os.path.join(d, n if n.lower().endswith(".pdf") else n+".pdf"); write_file(made[p], p.extract(range(len(p))))
+            return made[p]
+        b = CombineBox(self, "Combine files", [copy_of(self.pdf)] if self.pdf else [], ANY, others=[(p.name, lambda p=p: copy_of(p)) for p in self.open_pdfs()])
+        if not b.exec() or not b.files(): shutil.rmtree(tmp, ignore_errors=True); return
         def done(L):
+            shutil.rmtree(tmp, ignore_errors=True)
             out = fitz.open(); toc = []
             for f, data in L: s = fitz.open(stream=data, filetype="pdf"); toc.append([1, os.path.splitext(os.path.basename(f))[0], len(out)+1]); toc += [[x[0]+1, x[1], x[2]+len(out)] for x in s.get_toc() if x[2] > 0]; out.insert_pdf(s, widgets=True)
             out.set_toc(toc); q = Pdf(data=out.tobytes(garbage=3, deflate=True), name="Combined.pdf"); q.dirty = True; self.add_doc(q); self.sync(); self.say(f"Combined {len(L)} files. Save to keep the result.")
@@ -1331,14 +1344,23 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
         self.sync()
     def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, D edit object, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen. Hold the middle mouse button to move the page. Drag a tab out of its row for a second window, or onto another window to put it there.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
     # new versions, the way Prime's estimating launcher does it: a banner, a window that asks, a restart, then what's new. One updater serves every window.
-    up = None; later = told = False; opened = 0
+    up = None; later = told = False; opened = 0; about = None
     @classmethod
     def start_updates(cls, home):
-        cls.up = u = Updater(home); cls.later = cls.told = False; cls.opened = time.monotonic(); u.tidy(); u.changed.connect(lambda: cls.update_ready()); u.said.connect(lambda t: cls.front().say(t, 7000)); return u
+        cls.up = u = Updater(home); cls.later = cls.told = False; cls.about = None; cls.opened = time.monotonic(); u.tidy(); u.changed.connect(lambda: cls.update_ready()); u.said.connect(lambda t: cls.front().say(t, 7000)); return u
+    @classmethod
+    def look_again(cls, now=False):
+        """Called every minute. Looks as often as Settings says, without a restart."""
+        c = cls.front().cfg; m = c.get("updates_every", 10)
+        if c.get("updates", True) and cls.up and (now or m and cls.up.due(m)): cls.up.look()
     @classmethod
     def update_ready(cls):
+        u = cls.up
+        if u.state == "ready" and u.o["version"] != cls.about:
+            if cls.about: cls.later = cls.told = False   # Not now and Later were about the one before
+            cls.about = u.o["version"]
         [w.newer() for w in cls.ALL]
-        if not cls.told: cls.told = True; QTimer.singleShot(int(max(0, 5-(time.monotonic()-cls.opened))*1000), lambda: cls.ask_update())
+        if u.state == "ready" and not cls.told: cls.told = True; QTimer.singleShot(int(max(0, 5-(time.monotonic()-cls.opened))*1000), lambda: cls.ask_update())
     def newer(self):
         u = Window.up; on = bool(u and u.state == "ready" and not Window.later)
         if on: n = [t for s in u.o["since"] for t in s["notes"]]; self.newsl.setText(f"<b>Version {u.o['version']} is ready.</b> &nbsp;"+(re.split(r"(?<=[.]) ", n[0].replace("*", ""))[0].replace("&", "&amp;").replace("<", "&lt;")+(f" (and {len(n)-1} more)" if len(n) > 1 else "") if n else ""))
@@ -1357,9 +1379,11 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
         else: Window.told = u.state != ""; u.look(True)
     def update_now(self):
         u = Window.up
+        if u.state != "ready": self.say("A newer version just came out and is downloading. It says so here when it is ready."); return
         if UpdateWindow(self, __version__, u.o).exec() != QDialog.Accepted:
             if not Window.later: self.say("The update waits. Press Update now whenever you like.")
             return
+        if u.state != "ready": self.say("A newer version just came out and is downloading. It says so here when it is ready.", 7000); return
         files = self.open_files()
         u.keep(files); self.save_cfg(); Window.closing_all = True
         if not self.c_quit(): Window.closing_all = False; u.forget(); return

@@ -15,7 +15,7 @@ SECTIONS = [
     ("Spelling", "spell", [("spell", "Check spelling as I type", "check", True, None, ""), ("caps", "Skip words in capital letters", "check", False, None, "Useful on drawings, where many abbreviations are in capitals.")]),
     ("Safety", "lock", [("recover", "Keep a recovery copy of unsaved work", "choice", 30, [(15, "Every 15 seconds"), (30, "Every 30 seconds"), (60, "Every minute"), (300, "Every 5 minutes")], "If the program or the PC stops, it offers the copy the next time it opens."), ("recent", "Recent files", "do", None, "Clear the list", ""), ("signs", "Saved signature and initials", "do", None, "Forget them", "")]),
     ("Signing", "cert", [("tsa", "Timestamp service", "text", "", "http://timestamp.digicert.com", "Proves when you signed. Leave it empty to use DigiCert's free service."), ("trusted", "Certificate authorities", "do", None, "Choose who to trust", "")]),
-    ("Updates", "update", [("updates", "Get new versions automatically", "check", True, None, "They download while you work. You choose when to install."), ("update", f"Version {__version__}", "do", None, "Check for updates", "")]),
+    ("Updates", "update", [("updates", "Get new versions automatically", "check", True, None, "They download while you work. You choose when to install."), ("updates_every", "Look for a new version", "choice", 10, [(5, "Every 5 minutes"), (10, "Every 10 minutes"), (30, "Every 30 minutes"), (60, "Every hour"), (0, "Only when the program opens")], "It looks while the program is open, so there is no need to restart it."), ("update", f"Version {__version__}", "do", None, "Check for updates", "")]),
 ]
 USUAL = {k: d for _, _, rows in SECTIONS for k, _, kind, d, *_ in rows if kind != "do"}
 
@@ -33,6 +33,7 @@ class SettingsWindow(QDialog):
     def row(self, q, r, last):
         key, label, kind, usual, ex, tip = r; now = self.win.cfg.get(key, usual); box = QVBoxLayout(); box.setContentsMargins(0, 12, 0, 12); box.setSpacing(4)
         if key == "name": now = self.win.author()
+        if key == "update" and self.win.up and self.win.up.when: label += f", last looked at {self.win.up.when.strftime('%I:%M %p').lstrip('0')}"
         if kind == "theme": w = ThemeGrid(now, self.win.pick_theme); box.addWidget(QLabel(label, objectName="setname")); box.addSpacing(6); box.addWidget(w)
         elif kind == "check": w = QCheckBox(label); w.setChecked(bool(now)); box.addWidget(w)
         else:
