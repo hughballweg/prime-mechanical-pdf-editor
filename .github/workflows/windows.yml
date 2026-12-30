@@ -73,7 +73,7 @@ jobs:
         with: { name: Pictures from Windows, path: '\tmp\s_*.png', if-no-files-found: warn, retention-days: 14 }
   publish:  # a download page for each new version, only after every check has passed
     needs: windows
-    if: github.ref == 'refs/heads/main'
+    if: false  # 1.6.0 waits until its update screen is settled; normally: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
