@@ -1,5 +1,10 @@
 # What's new
 
+## 1.4.1
+
+- A PDF opens with the whole first page showing, in the middle of the window. It stays that way when the window changes size, until you zoom.
+- With "Page" chosen at the bottom, going to another page centers that page too.
+
 ## 1.4.0
 
 - Edit object: click anything on the page, such as words, a logo, a picture or a drawn shape, and drag it. You can also resize, duplicate, delete or change its order. It moves markups and form fields too.

@@ -39,7 +39,7 @@ class View(QAbstractScrollArea):
     page_changed = Signal(int); zoom_changed = Signal(); picked = Signal(); tool_done = Signal(); asked = Signal(str, object); note = Signal(str)
 
     def __init__(self, pdf, app):
-        super().__init__(); self.pdf, self.app = pdf, app; self.z, self.fit, self.mode = 1.0, "width", "scroll"; self.cur = 0; self.tool, self.prev_tool = "select", "select"; self.rects, self.dl, self.tiles, self.queue = [], {}, {}, []; self.sel, self.sel_page = [], 0; self.fsel = None; self.ob = None; self.keep_ob = False; self.textsel = []; self.hits, self.hit = [], -1; self.drag = None; self.pts = []; self.mouse = QPointF(); self.editor = None; self.fedit = None; self.caches = {}; self.hover = None; self.imgs = {}; self.shape_rev = None; self.calib = False; self.cp, self.cp_page, self.typed, self.cdown, self.spot, self.geo, self.asked_scale = [], 0, "", None, None, {}, False
+        super().__init__(); self.pdf, self.app = pdf, app; self.z, self.fit, self.mode = 1.0, "page", "scroll"; self.cur = 0; self.tool, self.prev_tool = "select", "select"; self.rects, self.dl, self.tiles, self.queue = [], {}, {}, []; self.sel, self.sel_page = [], 0; self.fsel = None; self.ob = None; self.keep_ob = False; self.textsel = []; self.hits, self.hit = [], -1; self.drag = None; self.pts = []; self.mouse = QPointF(); self.editor = None; self.fedit = None; self.caches = {}; self.hover = None; self.imgs = {}; self.shape_rev = None; self.calib = False; self.cp, self.cp_page, self.typed, self.cdown, self.spot, self.geo, self.asked_scale = [], 0, "", None, None, {}, False
         self.setFrameShape(QAbstractScrollArea.NoFrame); self.viewport().setMouseTracking(True); self.setFocusPolicy(Qt.StrongFocus); self.setAcceptDrops(True); self.viewport().setAcceptDrops(False); self.timer = QTimer(self); self.timer.setSingleShot(True); self.timer.timeout.connect(self._work); self.verticalScrollBar().setSingleStep(40); self.horizontalScrollBar().setSingleStep(40); self.layout_pages()
 
     # ------------------------------------------------------------ layout
@@ -52,12 +52,13 @@ class View(QAbstractScrollArea):
         if one: rows = [r for r in rows if self.cur in r]
         for r in rows:
             W = max(W, sum(sizes[i][0]*s for i in r)+GAP*(len(r)-1))
-        W = max(W+2*PADV, vw)
+        W = max(W+2*PADV, vw); lead = lambda r: max(0, (vh-TOP-BOTTOM-max(sizes[i][1]*s for i in r))/2) if self.fit == "page" and r else 0  # room above the first page and below the last, so they can sit in the middle
+        y += lead(rows[0]); tail = lead(rows[-1])
         for r in rows:
             rw = sum(sizes[i][0]*s for i in r)+GAP*(len(r)-1); x = (W-rw)/2; rh = max(sizes[i][1]*s for i in r)
             for i in r: self.rects[i] = QRectF(round(x), round(y+(rh-sizes[i][1]*s)/2), sizes[i][0]*s, sizes[i][1]*s); x += sizes[i][0]*s+GAP
             y += rh+GAP
-        H = y-GAP+BOTTOM; self.oy = max(0, (vh-H)/2); self.shape_rev = [n]+sizes
+        H = y-GAP+BOTTOM+tail; self.oy = max(0, (vh-H)/2); self.shape_rev = [n]+sizes
         self.horizontalScrollBar().setPageStep(vw); self.verticalScrollBar().setPageStep(vh); self.horizontalScrollBar().setRange(0, max(0, int(W-vw))); self.verticalScrollBar().setRange(0, max(0, int(H-vh))); self.place_editors(); self.viewport().update()
     def off(self): return QPointF(-self.horizontalScrollBar().value(), self.oy-self.verticalScrollBar().value())
     def rect(self, i): r = self.rects[i]; return r.translated(self.off()) if r else None
@@ -72,18 +73,18 @@ class View(QAbstractScrollArea):
         return None
     def to_view(self, n, b): r = self.rect(n); s = self.z*UNIT; return QRectF(r.x()+b[0]*s, r.y()+b[1]*s, b[2]*s, b[3]*s)
     def resizeEvent(self, e):
-        a = self.anchor() if self.fit else None; self.layout_pages(); a and self.go(*a, emit=False)
+        a = self.anchor() if self.fit else None; self.layout_pages(); a and (self.go(self.cur, emit=False) if self.fit == "page" else self.go(*a, emit=False))
     def scrollContentsBy(self, dx, dy):
         self.place_editors(); self.viewport().update()
         if "scroll" in self.mode and self.rects:
-            c = self.viewport().height()*.4; best = min((i for i in range(len(self.rects)) if self.rects[i]), key=lambda i: 0 if self.rect(i).top() <= c <= self.rect(i).bottom() else min(abs(self.rect(i).top()-c), abs(self.rect(i).bottom()-c)), default=0)
+            c = (TOP+self.viewport().height()-BOTTOM)/2 if self.fit == "page" else self.viewport().height()*.4; best = min((i for i in range(len(self.rects)) if self.rects[i]), key=lambda i: 0 if self.rect(i).top() <= c <= self.rect(i).bottom() else min(abs(self.rect(i).top()-c), abs(self.rect(i).bottom()-c)), default=0)
             if best != self.cur: self.cur = best; self.page_changed.emit(best)
     def anchor(self):
         r = self.rect(self.cur) if self.rects and self.cur < len(self.rects) else None; return (self.cur, -r.y()/max(1, r.height())) if r else (self.cur, 0)
     def go(self, n, frac=None, emit=True):
         n = max(0, min(len(self.pdf)-1, n)); ch = n != self.cur; self.cur = n
         if "scroll" not in self.mode and ch or self.rects[n] is None: self.layout_pages()
-        self.verticalScrollBar().setValue(int(self.rects[n].y()-TOP if frac is None else self.rects[n].y()+frac*self.rects[n].height())); r = self.rect(n); vw = self.viewport().width(); (r.right() < vw*.25 or r.left() > vw*.75) and self.horizontalScrollBar().setValue(int(self.rects[n].center().x()-vw/2)); self.cur = n
+        mid = max(0, (self.viewport().height()-TOP-BOTTOM-self.rects[n].height())/2) if self.fit == "page" else 0; self.verticalScrollBar().setValue(round(self.rects[n].y()-TOP-mid) if frac is None else int( self.rects[n].y()+frac*self.rects[n].height())); r = self.rect(n); vw = self.viewport().width(); (self.fit or r.width() <= vw or r.right() < vw*.25 or r.left() > vw*.75) and self.horizontalScrollBar().setValue(round((self.rects[n].center().x() if not self.fit or "two" not in self.mode else (self.horizontalScrollBar().maximum()+vw)/2)-vw/2)); self.cur = n
         if emit: self.page_changed.emit(n)
         self.viewport().update()
     def show_box(self, n, b):

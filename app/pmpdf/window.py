@@ -394,7 +394,7 @@ class Window(QMainWindow):
     # ------------------------------------------------------------ opening, saving, closing
     def add_doc(self, pdf):
         d = Doc(self, pdf); v = d.view; pdf.author = self.author(); pdf.on_change = lambda d=d: self.changed(d); v.page_changed.connect(lambda n, d=d: self.doc is d and self.page_moved()); v.zoom_changed.connect(lambda d=d: self.doc is d and self.zoom_label()); v.picked.connect(lambda d=d: self.doc is d and self.sync()); v.tool_done.connect(lambda: self.run("t:select")); v.asked.connect(self.asked); v.note.connect(self.say); self.body.addWidget(d); i = self.bar.addTab(pdf.name.replace("&", "&&")); c = self.flat("close", "Close", lambda d=d: self.close_doc(self.body.indexOf(d)), size=15); c.setParent(self.bar); self.bar.setTabButton(i, QTabBar.RightSide, c); self.bar.setCurrentIndex(i); self.show_doc(i)
-        k = self.cfg.get("panel", "pages"); k in self.pi and self.show_panel(k); v.setFocus(); QTimer.singleShot(0, lambda: v.set_fit(v.fit or "width")); return d
+        k = self.cfg.get("panel", "pages"); k in self.pi and self.show_panel(k); v.setFocus(); QTimer.singleShot(0, lambda: v.set_fit(v.fit or "page")); return d
     def changed(self, d):
         d.view.refresh(); d.sigs = None
         if self.doc is d: self.sync(); self.fill_panel()
