@@ -424,35 +424,66 @@ def label(s, x, y, size, color, rot=0):
     return {"g": turn(rot, x, y), "items": [{"d": poly(corners((-w/2, -h/2, w, h)), True), "fill": "#ffffff", "fop": .9}, {"text": s, "x": -w/2+size*.35, "y": size*.35, "size": size, "font": "sansB", "color": color}]}
 
 
-DASH = {"dash": (4, 2.4), "dot": (.01, 1.9), "center": (9, 2, 1.8, 2)}
+DASH = {"dash": (4, 2.4), "dot": (.01, 1.9), "center": (9, 2, 1.8, 2), "long": (9, 3), "phantom": (9, 2, 1.8, 2, 1.8, 2)}
 
 
 def shapes(a): return drawn(a)+sizes(a)
+
+
+def rounded(x, y, w, h, r):
+    r = min(r, w/2, h/2); q = r*(1-K); X, Y = x+w, y+h
+    return [("M", x+r, y), ("L", X-r, y), ("C", X-q, y, X, y+q, X, y+r), ("L", X, Y-r), ("C", X, Y-q, X-q, Y, X-r, Y), ("L", x+r, Y), ("C", x+q, Y, x, Y-q, x, Y-r), ("L", x, y+r), ("C", x, y+q, x+q, y, x+r, y), ("Z",)]
+
+
+def hatched(d, kind, c, op, k):
+    """Lines across a closed shape, cut off at its edge."""
+    P = [(s[i], s[i+1]) for s in d for i in range(1, len(s), 2)]; x, y, w, h = bbox(P); g = max(6*k, (w+h)/300); L = []
+    if kind in ("diag", "cross"):
+        for i in range(1, int((w+h)/g/1.4142)+1): t = i*g*1.4142; L += [("M", x+t, y), ("L", x+t-h, y+h)]; kind == "cross" and L.extend([("M", x+w-t, y), ("L", x+w-t+h, y+h)])
+    if kind in ("flat", "grid"): [L.extend([("M", x, y+i*g), ("L", x+w, y+i*g)]) for i in range(1, int(h/g)+1)]
+    if kind == "grid": [L.extend([("M", x+i*g, y), ("L", x+i*g, y+h)]) for i in range(1, int(w/g)+1)]
+    return {"g": ID, "clip": d, "items": [{"d": L, "stroke": c, "w": .7*k, "op": op}] if L else []}
+
+
+def ended(P, ends, S, c, w, op, k):
+    """A line with arrows, dots or ticks where it stops."""
+    P = [tuple(p) for p in P]; out = []; whole = path_len(P)
+    for on, i, j in ((ends in ("start", "both", "dots", "ticks"), 0, 1), (ends in ("end", "both", "dots", "ticks"), -1, -2)):
+        if not on or whole < .01: continue
+        tip, frm = P[i], P[j]; t = math.atan2(tip[1]-frm[1], tip[0]-frm[0])
+        if ends == "dots": r = 1.6*k+w*1.1; out.append({"d": oval(tip[0]-r, tip[1]-r, 2*r, 2*r), "fill": c, "fop": op})
+        elif ends == "ticks": r = 3*k+w*1.5; u = t+math.pi/4; out.append({"d": poly([(tip[0]-r*math.cos(u), tip[1]-r*math.sin(u)), (tip[0]+r*math.cos(u), tip[1]+r*math.sin(u))]), "stroke": c, "w": w*1.3, "op": op})
+        else: L = min(6*k+w*3, dist(tip, frm)/(2 if ends == "both" and len(P) == 2 else 1)); out.append({"d": head(tip, frm, L), "fill": c, "fop": op}); P[i] = (tip[0]-L*.8*math.cos(t), tip[1]-L*.8*math.sin(t))
+    return [{"d": poly(P), **S}]+out
 
 
 def drawn(a):
     t, k, c, op = a["type"], a.get("k", 1), a.get("color", "#e5391f"), a.get("op", 1)
     w = a.get("width", 1.5); S = {"stroke": c, "w": w, "op": op}; d = DASH.get(a.get("dash"));
     if d: S["dash"] = [v*(1.6*k+w*.9) for v in d]
-    F = {"fill": a["fill"], "fop": op*.35} if a.get("fill") else {}
+    fop = a.get("fop", op*.35); F = {"fill": a["fill"], "fop": fop} if a.get("fill") else {}
     P = a.get("pts")
+    def shape(path):
+        line = {} if a.get("bare") and F else S
+        if F and a.get("hatch"): return [hatched(path, a["hatch"], a["fill"], fop, k)]+([{"d": path, **line}] if line else [])
+        return [{"d": path, **line, **F}]
     if t == "pen": return [{"d": smooth(s), **S} for s in a["strokes"]]
-    if t == "line" or t == "polyline": return [{"d": poly(P), **S}]
+    if t == "line" or t == "polyline": return ended(P, a["ends"], S, c, w, op, k) if a.get("ends") else [{"d": poly(P), **S}]
     if t == "arrow":
         p, q = P; L = min(6*k+w*3, dist(p, q)); an = math.atan2(q[1]-p[1], q[0]-p[0])
         return [{"d": poly([p, (q[0]-L*.8*math.cos(an), q[1]-L*.8*math.sin(an))]), **S}, {"d": head(q, p, L), "fill": c, "fop": op}]
-    if t == "polygon": return [{"d": poly(P, True), **S, **F}]
-    if t == "polycloud": return [{"d": cloud(P, 6*k+w*1.5), **S, **F}]
+    if t == "polygon": return shape(poly(P, True))
+    if t == "polycloud": return shape(cloud(P, 6*k+w*1.5))
     if t == "arc": return [{"d": poly(arc_pts(P)), **S}]
     if t == "duct":
         if len(P) < 2 or path_len(P) < .01: return []
-        l, q = beside(P, -a["gap"]/2), beside(P, a["gap"]/2); return [{"d": poly(l+q[::-1], True), **S, **F}]
+        l, q = beside(P, -a["gap"]/2), beside(P, a["gap"]/2); return shape(poly(l+q[::-1], True))
     if t == "angle":
         p, v, q = P; r = min(dist(p, v), dist(q, v), 26*k+w*4)*.8; A, B = (math.atan2(e[1]-v[1], e[0]-v[0]) for e in (p, q)); D = (B-A+math.pi) % (2*math.pi)-math.pi; m = A+D/2; sz = a.get("size", 11); n = max(6, int(abs(D)/.08)); far = r+sz*1.5
         return [{"d": poly([p, v, q]), **S}, {"d": poly([(v[0]+r*math.cos(A+D*i/n), v[1]+r*math.sin(A+D*i/n)) for i in range(n+1)]), **{**S, "w": w*.8}}, label(measured(a), v[0]+far*math.cos(m), v[1]+far*math.sin(m), sz, c, a.get("rot", 0))]
-    if t == "rect": return [{"d": poly(corners(a["box"]), True), **S, **F}]
-    if t == "ellipse": return [{"d": oval(*a["box"]), **S, **F}]
-    if t == "cloud": return [{"d": cloud(corners(a["box"]), 6*k+w*1.5), **S, **F}]
+    if t == "rect": return shape(rounded(*a["box"], a["round"]*max(1, k*.8)) if a.get("round") else poly(corners(a["box"]), True))
+    if t == "ellipse": return shape(oval(*a["box"]))
+    if t == "cloud": return shape(cloud(corners(a["box"]), 6*k+w*1.5))
     if t == "highlight": return [{"d": poly(q, True), "fill": c, "fop": op, "mul": True} for q in a["quads"]]
     if t in ("underline", "strike", "squiggly"):
         out = []
@@ -474,7 +505,7 @@ def drawn(a):
                 out += [{"d": poly([e, tip]), **S}, {"d": head(tip, e, 6*k+w*2.4), "fill": c, "fop": op}]
         box = poly(corners((0, 0, fw, fh)), True); call = t == "callout"
         if call or a.get("border") or a.get("fill"):
-            items.append({"d": box, **({"stroke": c, "w": w, "op": op} if call or a.get("border") else {}), "fill": a.get("fill") or ("#ffffff" if call else None), "fop": op})
+            items.append({"d": box, **({"stroke": c, "w": w, "op": op} if call or a.get("border") else {}), "fill": a.get("fill") or ("#ffffff" if call else None), "fop": a.get("fop", op) if a.get("fill") else op})
         items += [{"text": l, "x": p, "y": p+s*.95+i*s*LH, "size": s, "font": face(a), "color": c, "op": op} for i, l in enumerate(wrap(a["text"], fw-2*p, s, face(a))) if l]
         return out+[{"g": m, "items": items}]
     if t == "ref": m, W, H = frame(a); return [{"g": m, "items": numbered(a["text"], 0, 0, W, c, max(.8, W*.055))}]
@@ -528,7 +559,8 @@ def drawn(a):
 def extent(ps, m=ID, out=None):
     out = [] if out is None else out
     for p in ps:
-        if "g" in p: extent(p["items"], mul(m, p["g"]), out)
+        if "clip" in p: extent([{"d": p["clip"]}], mul(m, p["g"]), out)
+        elif "g" in p: extent(p["items"], mul(m, p["g"]), out)
         elif "text" in p:
             w = text_w(p["text"], p["size"], p["font"]); out += [app(m, q) for q in corners((p["x"], p["y"]-p["size"], w, p["size"]*1.3))]
         elif "img" in p: out += [app(m, q) for q in corners((0, 0, p["w"], p["h"]))]
@@ -585,10 +617,11 @@ def stream(ps):
         key = f"G{round(fo*100)}_{round(so*100)}{'m' if mult else ''}"
         res["gs"][key] = f"<</ca {num(fo)}/CA {num(so)}{'/BM/Multiply' if mult else ''}>>"; out.append(f"/{key} gs")
 
+    path = lambda d: " ".join("h" if c[0] == "Z" else nums(c[1:])+" "+{"M": "m", "L": "l", "C": "c"}[c[0]] for c in d)
     def run(items):
         for p in items:
             out.append("q")
-            if "g" in p: out.append(nums(p["g"])+" cm"); run(p["items"])
+            if "g" in p: out.append(nums(p["g"])+" cm"); "clip" in p and out.append(path(p["clip"])+" W n"); run(p["items"])
             elif "text" in p:
                 res["fonts"].add(p["font"]); gs(p.get("op", 1)); raw = clean(p["text"]).encode("cp1252", "replace").hex()
                 out.append(f"{nums(rgb(p['color']))} rg BT /{font_id(p['font'])} {num(p['size'])} Tf 1 0 0 -1 {num(p['x'])} {num(p['y'])} Tm <{raw}> Tj ET")
@@ -597,7 +630,7 @@ def stream(ps):
                 f, s = p.get("fill"), p.get("stroke"); gs(p.get("fop", 1), p.get("op", 1), p.get("mul", False)); out.append(f"{0 if p.get('dash') and p['dash'][0] > .1 else 1} J 1 j"+(f" [{nums(p['dash'])}] 0 d" if p.get("dash") else ""))
                 if f: out.append(nums(rgb(f))+" rg")
                 if s: out.append(f"{nums(rgb(s))} RG {num(p['w'])} w")
-                out.append(" ".join("h" if c[0] == "Z" else nums(c[1:])+" "+{"M": "m", "L": "l", "C": "c"}[c[0]] for c in p["d"])); out.append("B" if f and s else "f" if f else "S" if s else "n")
+                out.append(path(p["d"])); out.append("B" if f and s else "f" if f else "S" if s else "n")
             out.append("Q")
     run(ps)
     return "\n".join(out), res
@@ -615,7 +648,9 @@ def paint(qp, ps, imgs=None):
     from PySide6.QtCore import Qt, QRectF, QPointF
     for p in ps:
         qp.save()
-        if "g" in p: qp.setTransform(QTransform(*p["g"]), True); paint(qp, p["items"], imgs)
+        if "clip" in p:
+            path = QPainterPath(); [{"M": path.moveTo, "L": path.lineTo, "C": path.cubicTo, "Z": path.closeSubpath}[c[0]](*c[1:]) for c in p["clip"]]; qp.setTransform(QTransform(*p["g"]), True); qp.setClipPath(path, Qt.IntersectClip); paint(qp, p["items"], imgs)
+        elif "g" in p: qp.setTransform(QTransform(*p["g"]), True); paint(qp, p["items"], imgs)
         elif "text" in p:
             f = screen_font(p["font"])
             qp.setOpacity(p.get("op", 1)); qp.setFont(f); qp.setPen(QColor(p["color"])); qp.translate(p["x"], p["y"]); s = p["size"]/100; qp.scale(s, s); qp.drawText(QPointF(0, 0), p["text"])

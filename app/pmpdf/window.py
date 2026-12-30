@@ -15,6 +15,7 @@ from .tabs import Tabs
 from .thumbs import Thumbs
 from .pagebox import CombineBox, DeleteBox, ExtractBox, InsertBox, MoveBox, ReplaceBox, Source, SplitBox, run_box
 from .settings import SettingsWindow
+from .sidebars import CLOSED, DrawPanel, Grip, Points
 from .update import Updater, history, quiet
 from .whatsnew import UpdateWindow, WhatsNew
 from .look import CARD, Cards, Float, FontBox, face, rounded, sheet, tint_title
@@ -25,8 +26,8 @@ PDFS = "PDF files (*.pdf)"
 ANY = "PDFs, pictures and Office files (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.docx *.doc *.rtf *.xlsx *.xls *.pptx *.ppt *.txt *.xps *.epub *.svg)"
 OFFICE = (".docx", ".doc", ".rtf", ".xlsx", ".xls", ".pptx", ".ppt")
 HOME = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.config"), APP)
-STYLE0 = {"color": "#e0232e", "op": 1, "width": 1.5, "size": 12, "fill": None, "font": None, "bold": False, "ital": False}
-STYLES = {"highlight": {"color": "#ffd60a", "op": .5}, "underline": {"color": "#1b8a3a"}, "ink": {"color": "#12262b"}, "check": {"color": "#12262b"}, "note": {"color": "#f08c00"}, "text": {"color": "#111111"}, "count": {"color": "#1565c0"}, "notes": {"color": "#111111", "size": 8}, "scalebox": {"color": "#111111"}, "length": {"color": "#1565c0"}, "perimeter": {"color": "#1565c0"}, "area": {"color": "#1565c0"}, "redact": {"color": "#000000"}, "cad": {"color": "#1f2f7a", "size": 11}}
+STYLE0 = {"color": "#e0232e", "op": 1, "width": 1.5, "size": 12, "fill": None, "font": None, "bold": False, "ital": False, "fop": .35, "hatch": None, "bare": False, "round": 0, "ends": None}
+STYLES = {"highlight": {"color": "#ffd60a", "op": .5}, "underline": {"color": "#1b8a3a"}, "ink": {"color": "#12262b"}, "check": {"color": "#12262b"}, "note": {"color": "#f08c00"}, "text": {"color": "#111111", "fop": 1}, "callout": {"fop": 1}, "count": {"color": "#1565c0"}, "notes": {"color": "#111111", "size": 8}, "scalebox": {"color": "#111111"}, "length": {"color": "#1565c0"}, "perimeter": {"color": "#1565c0"}, "area": {"color": "#1565c0"}, "redact": {"color": "#000000"}, "cad": {"color": "#1f2f7a", "size": 11}}
 SAME = {"cloudcall": "cloud", "cloudref": "cloud", "cad:line": "cad", "cad:poly": "cad", "cad:rect": "cad", "cad:circle": "cad", "cad:arc": "cad", "cad:duct": "cad", "cad:angle": "cad", "cross": "check", "dot": "check", "addtext": "text", "date": "text"}
 STAMPS = [("APPROVED", "#1b8a3a"), ("APPROVED AS NOTED", "#1b8a3a"), ("REVISE AND RESUBMIT", "#e0232e"), ("REJECTED", "#e0232e"), ("FOR REVIEW", "#1565c0"), ("FOR CONSTRUCTION", "#1565c0"), ("NOT FOR CONSTRUCTION", "#e0232e"), ("AS BUILT", "#1565c0"), ("FIELD VERIFY", "#f08c00"), ("RECEIVED", "#1565c0"), ("VOID", "#e0232e"), ("DRAFT", "#5b6b70"), ("CONFIDENTIAL", "#e0232e"), ("PAID", "#1b8a3a")]
 # (icon, label, command, tip) or None for a divider. "t:x" picks a tool, "m:x" opens a menu.
@@ -76,7 +77,7 @@ def on_paper(path):
 class Rail(QScrollArea):
     """One tab's tools, one under the other."""
     def __init__(self, win, items):
-        super().__init__(); self.setWidgetResizable(True); self.setFrameShape(QFrame.NoFrame); self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(8, 8, 8, 8); v.setSpacing(1); self.bs = []; self.setWidget(w)
+        super().__init__(); self.setWidgetResizable(True); self.setFrameShape(QFrame.NoFrame); self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); w = QWidget(); v = QVBoxLayout(w); self.bs = []; self.setWidget(w); win.dye(lambda: (v.setContentsMargins(8, 8, 8, 8), v.setSpacing(win.gap())))
         for it in items:
             if it is None: l = QFrame(objectName="rule"); l.setFixedHeight(1); v.addSpacing(6); v.addWidget(l); v.addSpacing(6)
             else: b = win.button(*it); v.addWidget(b); self.bs.append((b, it[1]))
@@ -97,55 +98,81 @@ class Window(QMainWindow):
         try: self.cfg.update(json.load(open(os.path.join(home, "settings.json"), encoding="utf-8")))
         except Exception: pass
         if like: self.cfg = like.cfg
-        theme.use(self.cfg.get("theme")); self.win = Frame(self) if WIN or os.environ.get("PM_FRAME") else None; spell.S.setup(home, self.cfg.get("spell", True), self.cfg.get("caps", False)); self.dyed = []; self.hinted = ""; self.place = None; self.slim = None; self.jobs = []; self.tools = {}; self.setWindowTitle(APP); self.setWindowIcon(logo()); self.setStyleSheet(sheet()); self.resize(1360, 860); self.setMinimumSize(1100 if self.win else 1030, 600); self.build(); self.keys(); self.rt = QTimer(self, timeout=self.recover_save, interval=30000); self.rt.start(); self.use_settings()
+        theme.use(self.cfg.get("theme")); self.win = Frame(self) if WIN or os.environ.get("PM_FRAME") else None; spell.S.setup(home, self.cfg.get("spell", True), self.cfg.get("caps", False)); self.dyed = []; self.hinted = ""; self.u = 1; self.drawing = False; self.side_pick = ""; self.from_list = None; self.mix = None; self.place = None; self.slim = None; self.jobs = []; self.tools = {}; self.setWindowTitle(APP); self.setWindowIcon(logo()); self.setStyleSheet(sheet()); self.resize(1360, 860); self.setMinimumSize(1100 if self.win else 1030, 600); self.build(); self.keys(); self.rt = QTimer(self, timeout=self.recover_save, interval=30000); self.rt.start(); self.use_settings()
 
     # ------------------------------------------------------------ building the window
     def button(self, ic, label, cmd, tip=""):
-        b = QPushButton("  "+label, objectName="tool"); self.dye(lambda: b.setIcon(icon(ic, 20, *RAILC, on=RAILON))); b.setIconSize(QSize(20, 20)); b.setFixedHeight(32); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); t = label.replace("&&", "&"); b.setAccessibleName(t); b.setToolTip(t+(f" ({tip})" if tip and len(tip) < 9 else f". {tip}" if tip else ""))
+        b = QPushButton("  "+label, objectName="tool"); self.dye(lambda: (b.setIcon(icon(ic, self.px(20), *RAILC, on=RAILON)), b.setIconSize(QSize(self.px(20), self.px(20))), b.setFixedHeight(self.px(32)))); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); t = label.replace("&&", "&"); b.setAccessibleName(t); b.setToolTip(t+(f" ({tip})" if tip and len(tip) < 9 else f". {tip}" if tip else ""))
         if cmd.startswith("t:"): b.setCheckable(True); self.tools.setdefault(cmd[2:], []).append(b)
         if cmd.startswith("v:"): b.setCheckable(True); self.tools.setdefault(cmd, []).append(b)
         if cmd.startswith("m:"): b.clicked.connect(lambda: self.menu_for(cmd[2:]).exec(b.mapToGlobal(QPoint(b.width()+6, 0))))
         else: b.clicked.connect(lambda: self.run(cmd))
         return b
     def dye(self, f): f(); self.dyed.append(f)
+    def px(self, n): return round(n*self.u)
+    def gap(self): g = self.cfg.get("bar_gap"); return 1 if g is None and self.u == 1 else 4 if g is None else g
+    def fixed(self, w, wide=None, high=None): self.dye(lambda: (wide and w.setFixedWidth(self.px(wide)), high and w.setFixedHeight(self.px(high)))); return w
+    def bar_scale(self):
+        """How large the toolbars are: as chosen, or by the room there is. Never so large that the top bar runs out of space."""
+        w = self.width(); s = self.cfg.get("bar_size") or (1 if w < 1700 else 1.15 if w < 2300 else 1.3 if w < 3000 else 1.5); return max(1, min(s, w/1180))
+    def rescale(self):
+        self.look_ = (self.u, self.gap()); keep = []
+        for f in self.dyed:
+            try: f(); keep.append(f)
+            except RuntimeError: pass
+        self.dyed = keep; self.setStyleSheet(sheet(self.u)); self.slim = None
+    def rail_width(self, w):
+        """Dragging the edge of the left toolbar. Narrow means icons only. None: back to the usual."""
+        if w is None: self.cfg.pop("rail_w", None); self.cfg["slim"] = None
+        else:
+            self.cfg["slim"] = w < self.px(100)
+            if not self.cfg["slim"]: self.cfg["rail_w"] = max(self.px(124), min(420, w))
+        self.slim = None; self.fit_rail(); self.put_floats()
+    def rail_menu(self, g):
+        m = rounded(QMenu(self))
+        for key, title, L in (("bar_size", "Toolbar size", [(None, "Fits the window"), (1, "Small"), (1.15, "Medium"), (1.3, "Large"), (1.5, "Extra large")]), ("bar_gap", "Space between tools", [(None, "Fits the size"), (1, "Close together"), (5, "Some space"), (10, "Spread out")])):
+            q = rounded(m.addMenu(title))
+            for v, t in L: a = q.addAction(t); a.setCheckable(True); a.setChecked(self.cfg.get(key) == v); a.triggered.connect(lambda _=0, k=key, v=v: (self.cfg.update({k: v}), self.save_cfg(), [w.fit_rail() for w in self.ALL]))
+        m.addSeparator(); m.addAction("Show labels" if self.slim else "Hide labels").triggered.connect(self.flip_rail); m.exec(g)
     def recolor(self):
         """Put the chosen theme on everything that is already on the screen."""
         theme.use(self.cfg.get("theme")); keep = []
         for f in self.dyed:
             try: f(); keep.append(f)
             except RuntimeError: pass  # that button is gone
-        self.dyed = keep; self.setStyleSheet(sheet()); tint_title(self); self.slim = None; self.fill_recent(); self.sync()
+        self.dyed = keep; self.setStyleSheet(sheet(self.u)); tint_title(self); self.slim = None; self.fill_recent(); self.sync()
         if self.doc: self.fill_panel(); self.fill_marks(); self.tq.start(20)
         [QWidget.update(w) for w in self.findChildren(QWidget)]; self.view and self.view.viewport().update()
     def flat(self, ic, tip, f, ink="icon", size=20, check=False, accent="accent", on=None):
-        b = QToolButton(); self.dye(lambda: b.setIcon(icon(ic, size, ink, accent, on=on))); b.setIconSize(QSize(size, size)); b.setToolTip(tip); b.setAccessibleName(tip); b.setFocusPolicy(Qt.NoFocus); b.setCheckable(check); b.clicked.connect(lambda: f()); return b
+        b = QToolButton(); self.dye(lambda: (b.setIcon(icon(ic, self.px(size), ink, accent, on=on)), b.setIconSize(QSize(self.px(size), self.px(size))))); b.setToolTip(tip); b.setAccessibleName(tip); b.setFocusPolicy(Qt.NoFocus); b.setCheckable(check); b.clicked.connect(lambda: f()); return b
     def drop(self, b, k, right=False): m = self.menu_for(k); m.exec(b.mapToGlobal(QPoint(b.width()-m.sizeHint().width() if right else 0, b.height()+5)))
     def build(self):
         root = QWidget(); self.setCentralWidget(root); v = QVBoxLayout(root); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0); white = lambda ic, tip, f: self.flat(ic, tip, f, "barink", accent="barink")
         # the top bar: file, tabs, and the few buttons that are always needed
-        top = self.top = QWidget(objectName="top"); top.setFixedHeight(54); h = QHBoxLayout(top); h.setContentsMargins(12, 0, 0 if self.win else 12, 0); h.setSpacing(3); self.mark = QLabel(); self.mark.setPixmap(logo().pixmap(QSize(30, 30), self.devicePixelRatioF())); h.addWidget(self.mark); h.addSpacing(4); f = QToolButton(objectName="file"); f.setText("File"); self.dye(lambda: f.setIcon(icon("down", 16, "barink"))); f.setIconSize(QSize(16, 16)); f.setToolButtonStyle(Qt.ToolButtonTextBesideIcon); f.setLayoutDirection(Qt.RightToLeft); f.clicked.connect(lambda: self.drop(f, "file")); h.addWidget(f); self.b_open = white("open", "Open (Ctrl+O)", lambda: self.run("open")); h.addWidget(self.b_open); h.addStretch(1); self.tabs = {}; self.modes = QWidget(); mh = QHBoxLayout(self.modes); mh.setContentsMargins(0, 0, 0, 0); mh.setSpacing(0); self.stack = QStackedWidget(); h.addWidget(self.modes)
-        for name, items in TOOLS.items(): b = QToolButton(objectName="mode"); b.setText(name); b.setCheckable(True); b.setAutoExclusive(True); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(lambda _=0, n=name: self.show_tab(n)); b.setFixedHeight(54); mh.addWidget(b); self.tabs[name] = b; self.stack.addWidget(Rail(self, items))
-        b = self.b_set = QToolButton(objectName="mode"); b.setText("Settings"); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(lambda: self.run("settings")); b.setFixedHeight(54); mh.addWidget(b)
+        top = self.top = self.fixed(QWidget(objectName="top"), high=54); h = QHBoxLayout(top); h.setContentsMargins(12, 0, 0 if self.win else 12, 0); h.setSpacing(3); self.mark = QLabel(); self.dye(lambda: self.mark.setPixmap(logo().pixmap(QSize(self.px(30), self.px(30)), self.devicePixelRatioF()))); h.addWidget(self.mark); h.addSpacing(4); f = QToolButton(objectName="file"); f.setText("File"); self.dye(lambda: f.setIcon(icon("down", 16, "barink"))); f.setIconSize(QSize(16, 16)); f.setToolButtonStyle(Qt.ToolButtonTextBesideIcon); f.setLayoutDirection(Qt.RightToLeft); f.clicked.connect(lambda: self.drop(f, "file")); h.addWidget(f); self.b_open = white("open", "Open (Ctrl+O)", lambda: self.run("open")); h.addWidget(self.b_open); h.addStretch(1); self.tabs = {}; self.modes = QWidget(); mh = QHBoxLayout(self.modes); mh.setContentsMargins(0, 0, 0, 0); mh.setSpacing(0); self.stack = QStackedWidget(); h.addWidget(self.modes)
+        for name, items in TOOLS.items(): b = QToolButton(objectName="mode"); b.setText(name); b.setCheckable(True); b.setAutoExclusive(True); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(lambda _=0, n=name: self.show_tab(n)); self.fixed(b, high=54); mh.addWidget(b); self.tabs[name] = b; self.stack.addWidget(Rail(self, items))
+        b = self.b_set = QToolButton(objectName="mode"); b.setText("Settings"); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(lambda: self.run("settings")); self.fixed(b, high=54); mh.addWidget(b)
         h.addStretch(1); self.b_undo, self.b_redo = white("undo", "Undo (Ctrl+Z)", lambda: self.run("undo")), white("redo", "Redo (Ctrl+Y)", lambda: self.run("redo")); self.b_find = white("find", "Find in this PDF (Ctrl+F)", lambda: self.show_find(self.finder.isHidden())); self.b_print = white("print", "Print (Ctrl+P)", lambda: self.run("print")); self.railb = {}; self.b_panel = white("panel", "Show or hide the left panel", lambda: self.show_panel(self.key(), True)); self.b_side = white("side", "Show or hide comments", lambda: self.show_panel("marks", True)); self.b_gear = white("gear", "Settings and colors", lambda: self.run("settings")); hb = white("help", "Help", lambda: self.drop(hb, "help", True))
         for b in (self.b_undo, self.b_redo, self.b_find, self.b_print, self.b_panel, self.b_side, self.b_gear, hb): h.addWidget(b)
-        h.addSpacing(6); g = QHBoxLayout(); g.setSpacing(0); self.b_save = QPushButton("Save", objectName="save"); self.b_save.setToolTip("Save (Ctrl+S)"); self.b_save.setFocusPolicy(Qt.NoFocus); self.b_save.setFixedSize(72, 36); self.b_save.clicked.connect(lambda: self.run("save")); self.b_more = QToolButton(objectName="more"); self.dye(lambda: self.b_more.setIcon(icon("down", 18, "onsave"))); self.b_more.setIconSize(QSize(18, 18)); self.b_more.setFixedHeight(36); self.b_more.setToolTip("More ways to save"); self.b_more.setFocusPolicy(Qt.NoFocus); self.b_more.clicked.connect(lambda: self.drop(self.b_more, "save", True)); g.addWidget(self.b_save); g.addWidget(self.b_more); h.addLayout(g); v.addWidget(top)
-        if self.win: h.addSpacing(10); [(b.setFixedHeight(53), h.addWidget(b, 0, Qt.AlignTop)) for b in (self.win.min, self.win.max, self.win.shut)]; self.win.bars.append(top)
+        h.addSpacing(6); g = QHBoxLayout(); g.setSpacing(0); self.b_save = QPushButton("Save", objectName="save"); self.b_save.setToolTip("Save (Ctrl+S)"); self.b_save.setFocusPolicy(Qt.NoFocus); self.fixed(self.b_save, 72, 36); self.b_save.clicked.connect(lambda: self.run("save")); self.b_more = QToolButton(objectName="more"); self.dye(lambda: self.b_more.setIcon(icon("down", 18, "onsave"))); self.b_more.setIconSize(QSize(18, 18)); self.fixed(self.b_more, high=36); self.b_more.setToolTip("More ways to save"); self.b_more.setFocusPolicy(Qt.NoFocus); self.b_more.clicked.connect(lambda: self.drop(self.b_more, "save", True)); g.addWidget(self.b_save); g.addWidget(self.b_more); h.addLayout(g); v.addWidget(top)
+        if self.win: h.addSpacing(10); [(self.fixed(b, high=53), h.addWidget(b, 0, Qt.AlignTop)) for b in (self.win.min, self.win.max, self.win.shut)]; self.win.bars.append(top)
         # tools down the left, then the open files, panels and page
-        mid = QHBoxLayout(); mid.setContentsMargins(0, 0, 0, 0); mid.setSpacing(0); v.addLayout(mid, 1); self.rail = QWidget(objectName="rail"); l = QVBoxLayout(self.rail); l.setContentsMargins(0, 0, 0, 6); l.setSpacing(0); l.addWidget(self.stack, 1); self.b_slim = QPushButton(objectName="tool"); self.b_slim.setIconSize(QSize(20, 20)); self.b_slim.setFixedHeight(32); self.b_slim.setFocusPolicy(Qt.NoFocus); self.b_slim.clicked.connect(self.flip_rail); k = QHBoxLayout(); k.setContentsMargins(8, 4, 8, 0); k.addWidget(self.b_slim); l.addLayout(k); mid.addWidget(self.rail); col = QVBoxLayout(); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(0); mid.addLayout(col, 1)
+        mid = QHBoxLayout(); mid.setContentsMargins(0, 0, 0, 0); mid.setSpacing(0); v.addLayout(mid, 1); self.rail = QWidget(objectName="rail"); l = QVBoxLayout(self.rail); l.setContentsMargins(0, 0, 0, 6); l.setSpacing(0); l.addWidget(self.stack, 1); self.b_slim = QPushButton(objectName="tool"); self.dye(lambda: self.b_slim.setIconSize(QSize(self.px(20), self.px(20)))); self.fixed(self.b_slim, high=32); self.b_slim.setFocusPolicy(Qt.NoFocus); self.b_slim.clicked.connect(self.flip_rail); k = QHBoxLayout(); k.setContentsMargins(8, 4, 8, 0); k.addWidget(self.b_slim); l.addLayout(k); mid.addWidget(self.rail); col = QVBoxLayout(); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(0); mid.addLayout(col, 1)
         self.news = QWidget(objectName="news"); h = QHBoxLayout(self.news); h.setContentsMargins(18, 7, 12, 7); h.setSpacing(8); self.newsl = QLabel(objectName="newsl"); self.newsl.setTextFormat(Qt.RichText); self.newsl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred); h.addWidget(self.newsl, 1)
         for t, name, act in (("What's new", "newsb", lambda: self.show_new(True)), ("Update now", "newsgo", lambda: self.update_now()), ("Later", "newsb", lambda: self.update_later())): k = QPushButton(t, objectName=name); k.setFocusPolicy(Qt.NoFocus); k.setCursor(Qt.PointingHandCursor); k.clicked.connect(act); h.addWidget(k)
         root.layout().insertWidget(1, self.news); self.news.hide()
         self.docs = QWidget(objectName="docs"); self.win and self.win.bars.append(self.docs); h = QHBoxLayout(self.docs); h.setContentsMargins(6, 0, 8, 0); h.setSpacing(2); self.bar = Tabs(self); self.bar.moved.connect(self.slide_doc); self.bar.setExpanding(False); self.bar.setTabsClosable(False); self.bar.setMovable(False); self.bar.setElideMode(Qt.ElideMiddle); self.bar.setDrawBase(False); self.bar.setFocusPolicy(Qt.NoFocus); self.bar.setIconSize(QSize(17, 17)); self.bar.addTab("Start"); self.bar.setTabVisible(0, self is self.ALL[0]); self.dye(lambda: self.bar.setTabIcon(0, icon("house", 17))); self.bar.currentChanged.connect(self.show_doc); self.bar.tabCloseRequested.connect(self.close_doc); h.addWidget(self.bar); nb = self.flat("add", "New or open", lambda: self.drop(nb, "new"), size=17); h.addWidget(nb, 0, Qt.AlignVCenter); h.addStretch(1); col.addWidget(self.docs)
-        self.split = QSplitter(); self.split.setHandleWidth(3); self.split.setChildrenCollapsible(False); col.addWidget(self.split, 1); self.panel = QWidget(objectName="panel"); self.panel.setAttribute(Qt.WA_StyledBackground); self.panel.setMinimumWidth(216); self.stage = QWidget(); sl = QVBoxLayout(self.stage); sl.setContentsMargins(0, 0, 0, 0); self.body = QStackedWidget(); sl.addWidget(self.body); self.side = QWidget(objectName="side"); self.side.setAttribute(Qt.WA_StyledBackground); self.side.setMinimumWidth(230); [self.split.addWidget(w) for w in (self.panel, self.stage, self.side)]; self.split.setStretchFactor(1, 1); self.split.setSizes([232, 1000, 280])
+        self.split = QSplitter(); self.split.setHandleWidth(5); col.addWidget(self.split, 1); self.panel = QWidget(objectName="panel"); self.panel.setAttribute(Qt.WA_StyledBackground); self.panel.setMinimumWidth(216); self.stage = QWidget(); sl = QVBoxLayout(self.stage); sl.setContentsMargins(0, 0, 0, 0); self.body = QStackedWidget(); sl.addWidget(self.body); self.side = QWidget(objectName="side"); self.side.setAttribute(Qt.WA_StyledBackground); self.side.setMinimumWidth(262); [self.split.addWidget(w) for w in (self.panel, self.stage, self.side)]; self.split.setStretchFactor(1, 1); self.split.setCollapsible(1, False); self.split.setSizes([self.cfg.get("w_panel", 232), 1000, self.cfg.get("w_side", 286)]); self.shutting = QTimer(self, singleShot=True, timeout=self.shut); self.split.splitterMoved.connect(self.dragged_side)
         self.build_panels(); self.build_start(); self.body.addWidget(self.start); self.build_floats(); self.stage.installEventFilter(self)
-        self.toast = QLabel(root, objectName="toast"); self.toast.setWordWrap(True); self.toast.hide(); self.tt = QTimer(self, singleShot=True, timeout=self.toast.hide); self.setAcceptDrops(True); self.show_tab("Home"); self.fit_rail()
+        self.toast = QLabel(root, objectName="toast"); self.toast.setWordWrap(True); self.toast.hide(); self.tt = QTimer(self, singleShot=True, timeout=self.toast.hide); self.setAcceptDrops(True); self.show_tab("Home"); self.look_ = (self.u, self.gap()); self.grip = Grip(self, self.rail); self.rail.setContextMenuPolicy(Qt.CustomContextMenu); self.rail.customContextMenuRequested.connect(lambda p: self.rail_menu(self.rail.mapToGlobal(p))); self.fit_rail()
     def key(self): return next(k for k, w in self.pi.items() if w is self.pstack.currentWidget())
     def flip_rail(self): self.cfg["slim"] = not self.slim; self.fit_rail()
     def fit_rail(self):
         """Labels show when there is room, and the choice made with the arrow wins."""
+        self.u = self.bar_scale(); self.look_ != (self.u, self.gap()) and self.rescale()
         slim = self.cfg.get("slim", None); slim = self.width() < 1180 if slim is None else slim
-        if slim != self.slim: self.slim = slim; self.rail.setFixedWidth(54 if slim else 158); [self.stack.widget(i).wide(not slim) for i in range(self.stack.count())]; self.b_slim.setText("" if slim else "  Hide labels"); self.b_slim.setToolTip("Show labels" if slim else "Hide labels"); self.b_slim.setIcon(icon("wider" if slim else "narrower", 20, "dim", "dim"))
-        room = self.width()-(148 if self.win else 0); tight = room < 1240; self.mark.setVisible(not tight); self.b_open.setVisible(not tight); small = room < 1130; self.b_print.setVisible(bool(self.doc) and not small); self.b_gear.setVisible(not self.doc); self.b_set.setVisible(room >= 1040); fm = QFontMetrics(face(15, QFont.Medium)); [b.setFixedWidth(fm.horizontalAdvance(b.text())+(14 if small else 20 if tight else 28)) for b in (*self.tabs.values(), self.b_set)]
+        if slim != self.slim: self.slim = slim; self.rail.setFixedWidth(self.px(54) if slim else max(self.cfg.get("rail_w", 0), self.px(124)) if self.cfg.get("rail_w") else self.px(158)); [self.stack.widget(i).wide(not slim) for i in range(self.stack.count())]; self.b_slim.setText("" if slim else "  Hide labels"); self.b_slim.setToolTip("Show labels" if slim else "Hide labels"); self.b_slim.setIcon(icon("wider" if slim else "narrower", self.px(20), "dim", "dim"))
+        room = (self.width()-(148 if self.win else 0))/self.u; tight = room < 1240; self.mark.setVisible(not tight); self.b_open.setVisible(not tight); small = room < 1130; self.b_print.setVisible(bool(self.doc) and not small); self.b_gear.setVisible(not self.doc); self.b_set.setVisible(room >= 1040); fm = QFontMetrics(face(self.px(15), QFont.Medium)); [b.setFixedWidth(fm.horizontalAdvance(b.text())+self.px(14 if small else 20 if tight else 28)) for b in (*self.tabs.values(), self.b_set)]
     def resizeEvent(self, e): super().resizeEvent(e); hasattr(self, "toast") and self.fit_rail()
     def showEvent(self, e): super().showEvent(e); self.win and self.win.changed(); tint_title(self)
     def changeEvent(self, e):
@@ -162,7 +189,7 @@ class Window(QMainWindow):
         """Bars that float over the page: tool options on top, find on the right, page and zoom at the bottom."""
         bit = lambda: (lambda f: (f.setFixedSize(1, 22), f)[1])(QFrame(objectName="bit"))
         self.build_opts(); self.finder = Float(self.stage, "finder"); h = self.finder.row; self.find = QLineEdit(); self.find.setPlaceholderText("Find in this PDF"); self.find.returnPressed.connect(self.do_find); h.addWidget(self.find); self.found = QLabel(objectName="dim"); h.addWidget(self.found); [h.addWidget(self.flat(ic, tip, lambda k=k: self.step_hit(k))) for ic, tip, k in (("left", "Previous match (Shift+F3)", -1), ("right", "Next match (F3)", 1))]; h.addWidget(self.flat("close", "Close", lambda: self.show_find(False))); self.finder.hide(); self.find.installEventFilter(self)
-        self.foot = Float(self.stage, "zoom"); h = self.foot.row; go = lambda f: (lambda: self.view and self.view.go(f())); step = lambda: 2 if "two" in self.view.mode else 1; h.addWidget(self.flat("first", "First page", go(lambda: 0))); h.addWidget(self.flat("left", "Previous page", go(lambda: self.view.cur-step()))); self.pno = QLineEdit(); self.pno.setFixedWidth(46); self.pno.setAlignment(Qt.AlignCenter); self.pno.returnPressed.connect(lambda: self.view and self.pno.text().strip().isdigit() and (self.view.go(int(self.pno.text())-1), self.view.setFocus())); h.addWidget(self.pno); self.pof = QLabel(); h.addWidget(self.pof); h.addWidget(self.flat("right", "Next page", go(lambda: self.view.cur+step()))); h.addWidget(self.flat("last", "Last page", go(lambda: 9**9))); h.addWidget(bit())
+        self.foot = Float(self.stage, "zoom"); h = self.foot.row; go = lambda f: (lambda: self.view and self.view.go(f())); step = lambda: 2 if "two" in self.view.mode else 1; h.addWidget(self.flat("first", "First page", go(lambda: 0))); h.addWidget(self.flat("left", "Previous page", go(lambda: self.view.cur-step()))); self.pno = QLineEdit(); self.fixed(self.pno, 46); self.pno.setAlignment(Qt.AlignCenter); self.pno.returnPressed.connect(lambda: self.view and self.pno.text().strip().isdigit() and (self.view.go(int(self.pno.text())-1), self.view.setFocus())); h.addWidget(self.pno); self.pof = QLabel(); h.addWidget(self.pof); h.addWidget(self.flat("right", "Next page", go(lambda: self.view.cur+step()))); h.addWidget(self.flat("last", "Last page", go(lambda: 9**9))); h.addWidget(bit())
         h.addWidget(self.flat("minus", "Zoom out (Ctrl+-)", lambda: self.view and self.view.set_zoom(self.view.z/1.2))); self.zl = QToolButton(); self.zl.setMinimumWidth(54); self.zl.setToolTip("Choose a zoom"); self.zl.clicked.connect(self.zoom_menu); h.addWidget(self.zl); h.addWidget(self.flat("add", "Zoom in (Ctrl++)", lambda: self.view and self.view.set_zoom(self.view.z*1.2)))
         for t, tip, c in (("Width", "Fit width (Ctrl+2)", "fit:width"), ("Page", "Fit page (Ctrl+0)", "fit:page")): b = QToolButton(); b.setText(t); b.setToolTip(tip); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=0, c=c: self.run(c)); h.addWidget(b)
         self.b_view = self.flat("scroll", "Page layout", lambda: self.menu_for("view").exec(self.b_view.mapToGlobal(QPoint(0, -self.menu_for("view").sizeHint().height()-8)))); h.addWidget(self.b_view); self.bit = bit(); h.addWidget(self.bit); self.pinfo = QLabel(objectName="dim"); h.addWidget(self.pinfo)
@@ -170,14 +197,14 @@ class Window(QMainWindow):
     def working(self, text): self.status.setText(text); self.prog.setMaximum(0); self.stopb.setVisible(bool(self.jobs)); self.jobbar.show(); self.put_floats()
     def put_floats(self):
         w, h = self.stage.width(), self.stage.height(); shown = [f for f in (self.opts, self.opts2, self.finder, self.foot, self.jobbar) if not f.isHidden()]; self.bit.setVisible(w > 640); self.pinfo.setVisible(w > 640)
-        for b in (self.cust, self.o["size"][0], self.o["op"][0], self.fillb, *self.cols[:2:-1]):  # a narrow window drops the least needed options
+        for b in (self.cust, self.fillc, self.o["size"][0], self.o["op"][0], self.fillb, *self.cols[:2:-1]):  # a narrow window drops the least needed options
             if self.opts not in shown or self.opts.row.sizeHint().width() <= w+16: break
             b.hide(); self.opts.row.invalidate()
         for style in (Qt.ToolButtonTextBesideIcon, Qt.ToolButtonIconOnly):  # and these keep only their icons
             [b.setToolButtonStyle(style) for b in self.obs.values()]; self.opts2.row.invalidate()
             if self.opts2.row.sizeHint().width() <= w: break
         for f in shown: f.row.activate(); f.adjustSize(); f.raise_()
-        ow, fw = self.opts.width() if self.opts in shown else 0, self.finder.width() if self.finder in shown else 0; self.opts.move((w-ow)//2, 0); self.opts2.move(max(-8, (w-self.opts2.width())//2), 47 if ow else 0); clash = ow and (w+ow)//2 > w-fw; self.finder.move(w-fw-10, 50 if clash else 0); self.foot.move((w-self.foot.width())//2, h-self.foot.height()-4); self.jobbar.move((w-self.jobbar.width())//2, h-self.jobbar.height()-(56 if self.foot in shown else 6))
+        ow, fw = self.opts.width() if self.opts in shown else 0, self.finder.width() if self.finder in shown else 0; self.opts.move((w-ow)//2, 0); self.opts2.move(max(-8, (w-self.opts2.width())//2), max(47, self.opts.height()-21) if ow else 0); clash = ow and (w+ow)//2 > w-fw; self.finder.move(w-fw-10, max(50, self.opts.height()-18) if clash else 0); self.foot.move((w-self.foot.width())//2, h-self.foot.height()-4); self.jobbar.move((w-self.jobbar.width())//2, h-self.jobbar.height()-(56 if self.foot in shown else 6))
     def show_find(self, on):
         if on and not self.doc: self.say("Open a PDF first."); return
         self.finder.setVisible(on); self.put_floats()
@@ -187,15 +214,16 @@ class Window(QMainWindow):
         self.opts = Float(self.stage, "opts"); self.opts2 = Float(self.stage, "opts"); h = self.opts.row; self.hint = QLabel(objectName="hint"); self.o = {}; self.cols = []
         for c in COLORS: b = Swatch(c); b.setObjectName("dot"); b.clicked.disconnect(); b.setCheckable(True); b.setToolTip("Use this color"); b.clicked.connect(lambda _=0, c=c: self.set_opt("color", c)); h.addWidget(b); self.cols.append(b)
         self.cust = QToolButton(); self.cust.setText("More"); self.cust.setToolTip("Any color"); self.cust.clicked.connect(self.any_color); h.addWidget(self.cust)
-        def box(key, label, lo, hi, suf=""): w = QWidget(); l = QHBoxLayout(w); l.setContentsMargins(8, 0, 2, 0); l.setSpacing(6); l.addWidget(QLabel(label)); s = QSpinBox(); s.setRange(lo, hi); s.setSuffix(suf); s.setFocusPolicy(Qt.ClickFocus); s.setFixedWidth(82 if suf else 66); s.valueChanged.connect(lambda v: self.set_opt(key, v)); l.addWidget(s); h.addWidget(w); self.o[key] = (w, s)
-        box("width", "Line", 1, 40); box("size", "Text size", 1, 300); box("op", "Strength", 10, 100, " %"); self.dash = QComboBox(); [self.dash.addItem(t, k) for t, k in (("Solid", None), ("Dashed", "dash"), ("Dotted", "dot"), ("Center line", "center"))]; self.dimb = QComboBox(); [self.dimb.addItem(t, k) for t, k in (("Size above", "above"), ("Size below", "below"), ("Size on line", "on"), ("No size", "off"))]
-        for b, k, tip in ((self.dash, "dash", "Line style"), (self.dimb, "dim", "Where the size is written")): b.setFocusPolicy(Qt.NoFocus); b.setToolTip(tip); b.setFixedWidth(112); b.activated.connect(lambda _, b=b, k=k: self.set_opt(k, b.currentData())); self.opts2.row.addWidget(b); self.opts2.row.addSpacing(6)
+        def box(key, label, lo, hi, suf=""): w = QWidget(); l = QHBoxLayout(w); l.setContentsMargins(8, 0, 2, 0); l.setSpacing(6); l.addWidget(QLabel(label)); s = Points() if key == "width" else QSpinBox(); key != "width" and (s.setRange(lo, hi), s.setSuffix(suf)); s.setFocusPolicy(Qt.ClickFocus); self.fixed(s, 82 if suf else 66); s.valueChanged.connect(lambda v: self.set_opt(key, v)); l.addWidget(s); h.addWidget(w); self.o[key] = (w, s)
+        box("width", "Line", 1, 40, " pt"); box("size", "Text size", 1, 300); box("op", "Opacity", 5, 100, " %"); self.dash = QComboBox(); [self.dash.addItem(t, k) for t, k in (("Solid", None), ("Dashed", "dash"), ("Long dashes", "long"), ("Dotted", "dot"), ("Center line", "center"), ("Phantom line", "phantom"))]; self.dimb = QComboBox(); [self.dimb.addItem(t, k) for t, k in (("Size above", "above"), ("Size below", "below"), ("Size on line", "on"), ("No size", "off"))]
+        for b, k, tip in ((self.dash, "dash", "Line style"), (self.dimb, "dim", "Where the size is written")): b.setFocusPolicy(Qt.NoFocus); b.setToolTip(tip); self.fixed(b, 138); b.activated.connect(lambda _, b=b, k=k: self.set_opt(k, b.currentData())); self.opts2.row.addWidget(b); self.opts2.row.addSpacing(6)
         self.wideb = QWidget(); l = QHBoxLayout(self.wideb); l.setContentsMargins(8, 0, 2, 0); l.setSpacing(6); l.addWidget(QLabel("Width")); self.wide = QLineEdit(self.cfg.get("duct", '24"')); self.wide.setFixedWidth(64); self.wide.editingFinished.connect(self.set_duct); l.addWidget(self.wide); self.opts2.row.addWidget(self.wideb)
         self.fontb = FontBox(); self.fontb.picked.connect(lambda t: self.set_opt("font", None if t == fonts.PLAIN and not self.on_page() else t)); self.opts2.row.addWidget(self.fontb); self.looks = {}
         for key, t, tip in (("bold", "B", "Bold"), ("ital", "I", "Italic")): b = QToolButton(objectName="look"); b.setText(t); b.setToolTip(tip); b.setCheckable(True); b.setFixedSize(32, 32); b.setFocusPolicy(Qt.NoFocus); f = face(16, QFont.Bold if key == "bold" else QFont.Medium); f.setItalic(key == "ital"); b.setFont(f); b.setStyleSheet("font-weight:700;font-size:16px" if key == "bold" else "font-style:italic;font-size:16px"); b.clicked.connect(lambda v, key=key: self.set_opt(key, v)); self.opts2.row.addWidget(b); self.looks[key] = b
-        self.fillb = QCheckBox("Fill"); self.fillb.setFocusPolicy(Qt.NoFocus); self.fillb.clicked.connect(lambda v: self.set_opt("fill", v)); h.addSpacing(6); h.addWidget(self.fillb); self.stay = QCheckBox("Keep tool on"); self.stay.setToolTip("Stay on this tool after each markup"); self.stay.setChecked(self.cfg["stay"]); self.stay.setFocusPolicy(Qt.NoFocus); self.stay.clicked.connect(lambda v: self.cfg.update(stay=v)); h.addWidget(self.stay)
+        self.fillb = QCheckBox("Fill"); self.fillb.setFocusPolicy(Qt.NoFocus); self.fillb.clicked.connect(lambda v: self.set_opt("fill", v)); h.addSpacing(6); h.addWidget(self.fillb); self.fillc = Swatch("#e0232e"); self.fillc.setObjectName("dot"); self.fillc.setToolTip("Fill color"); self.fillc.setFocusPolicy(Qt.NoFocus); self.fillc.changed.connect(lambda c: self.set_opt("fill", c)); h.addWidget(self.fillc); self.stay = QCheckBox("Keep tool on"); self.stay.setToolTip("Stay on this tool after each markup"); self.stay.setChecked(self.cfg["stay"]); self.stay.setFocusPolicy(Qt.NoFocus); self.stay.clicked.connect(lambda v: self.cfg.update(stay=v)); h.addWidget(self.stay)
         self.snapb, self.gridb = QCheckBox("Snap"), QCheckBox("Grid")
         for b, k, tip, d in ((self.snapb, "snap", "Lock onto corners and lines, and keep sizes even. Hold Alt to skip it.", True), (self.gridb, "grid", "Show a grid drawn to scale", False)): b.setToolTip(tip); b.setChecked(self.cfg.get(k, d)); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda v, k=k: (self.cfg.update({k: v}), self.view and self.view.viewport().update())); self.opts2.row.addWidget(b)
+        self.allb = self.flat("side", "All drawing options", self.open_draw); h.addWidget(self.allb)
         def act(text, tip, f, ic): b = QToolButton(); b.setText(text); self.dye(lambda: b.setIcon(icon(ic, 18))); b.setIconSize(QSize(18, 18)); b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon); b.setToolTip(tip); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=0: f()); self.opts2.row.addWidget(b); return b
         self.wcall = act("Add callout", "A text box with an arrow to this cloud", lambda: self.on_cloud("add_callout"), "callout"); self.wref = act("Add note number", "A numbered hexagon, explained in the notes box", lambda: self.on_cloud("add_ref"), "ref"); self.wnote = act("Write note", "Type the explanation in the notes box", self.go_note, "notes")
         ob = lambda f: (lambda: self.view and self.view.ob and f()); self.obs = {"swap": act("Replace picture", "Put another picture in the same place", ob(self.swap_picture), "replace"), "copy": act("Duplicate", "Make a copy next to it", ob(lambda: self.view.move_things((1, 0, 0, 1, 14, 14), "Duplicate", copy=True)), "copy"), "front": act("To front", "Put it in front of everything else", ob(lambda: self.view.move_things((1, 0, 0, 1, 0, 0), "Bring to front", order=1)), "front"), "back": act("To back", "Put it behind everything else", ob(lambda: self.view.move_things((1, 0, 0, 1, 0, 0), "Send to back", order=-1)), "behind"), "gone": act("Delete", "Take it off the page (Delete)", ob(lambda: self.view.delete_picked()), "trash")}
@@ -207,14 +235,17 @@ class Window(QMainWindow):
     def build_panels(self):
         self.pi = {}; o = QVBoxLayout(self.panel); o.setContentsMargins(0, 0, 1, 0); o.setSpacing(0); keys = QWidget(objectName="keys"); kh = QHBoxLayout(keys); kh.setContentsMargins(4, 0, 4, 0); kh.setSpacing(0); self.pstack = QStackedWidget(); o.addWidget(keys); o.addWidget(self.pstack, 1); so = QVBoxLayout(self.side); so.setContentsMargins(1, 0, 0, 0); so.setSpacing(0)
         for key, ic, tip in (("pages", "pages", "Pages"), ("toc", "bookmark", "Bookmarks"), ("search", "find", "Search results"), ("fields", "fields", "Form fields"), ("sigs", "cert", "Signatures"), ("files", "attach", "Attached files"), ("layers", "layers", "Layers")): b = self.flat(ic, tip, lambda k=key: self.show_panel(k), "dim", 19, True, "dim", ("accent", "accent")); b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); kh.addWidget(b, 1); self.railb[key] = b
+        kh.addWidget(self.flat("close", "Hide this panel", lambda: self.show_panel(self.key(), True), "dim", 15, accent="dim")); self.sidehead = QWidget(objectName="sidehead"); sh = QHBoxLayout(self.sidehead); sh.setContentsMargins(10, 0, 6, 0); sh.setSpacing(4); self.st = {}
+        for key, t in (("draw", "Drawing"), ("marks", "Comments")): b = QPushButton(t); b.setCheckable(True); b.setAutoExclusive(True); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=0, k=key: (setattr(self, "side_pick", k), self.fit_side())); sh.addWidget(b); self.st[key] = b
+        sh.addStretch(1); sh.addWidget(self.flat("close", "Hide the drawing options", lambda: (self.cfg.update(drawside=False), self.fit_side()), "dim", 16, accent="dim")); so.addWidget(self.sidehead); self.sstack = QStackedWidget(); so.addWidget(self.sstack, 1); self.draw = DrawPanel(self)
         def page(key, title, w, *acts, extra=None):
             p = QWidget(); v = QVBoxLayout(p); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0); v.addWidget(self.head(title, *acts)); extra and v.addWidget(extra); v.addWidget(w, 1)
-            if key == "marks": so.addWidget(p)
+            if key == "marks": self.mpage = p; self.sstack.addWidget(p); self.sstack.addWidget(self.draw)
             else: self.pi[key] = p; self.pstack.addWidget(p)
         b = QPixmap(304, 304); b.fill(Qt.transparent); b.setDevicePixelRatio(2); self.blank = QIcon(b)
         self.thumbs = Thumbs(); t = self.thumbs; t.dropped.connect(self.drop_thumbs); t.itemClicked.connect(lambda i: self.view and self.view.go(i.data(Qt.UserRole))); t.verticalScrollBar().valueChanged.connect(lambda: self.tq.start(20)); t.setContextMenuPolicy(Qt.CustomContextMenu); t.customContextMenuRequested.connect(lambda p: self.menu_for("pages").exec(t.mapToGlobal(p))); self.tq = QTimer(self, singleShot=True, timeout=self.draw_thumbs); t.viewport().installEventFilter(self); page("pages", "Pages", t, ("insert", "Add pages", lambda: self.menu_for("insert").exec(self.cursor().pos())), ("rotR", "Rotate right", lambda: self.run("rotR")), ("trash", "Delete pages", lambda: self.run("delpages")))
         self.toc = QTreeWidget(); self.toc.setHeaderHidden(True); self.toc.itemClicked.connect(lambda i: self.view and i.data(0, Qt.UserRole)[1] > 0 and self.view.go(i.data(0, Qt.UserRole)[1]-1, 0)); self.toc.setContextMenuPolicy(Qt.CustomContextMenu); self.toc.customContextMenuRequested.connect(self.toc_menu); page("toc", "Bookmarks", self.toc, ("add", "Add a bookmark here", lambda: self.run("addmark")), ("edit", "Rename", lambda: self.toc_edit("name")), ("trash", "Delete bookmark", lambda: self.toc_edit("del")))
-        self.mlist = QListWidget(); self.mlist.setWordWrap(True); self.mlist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.mlist.itemClicked.connect(self.to_mark); self.mlist.itemDoubleClicked.connect(lambda i: self.comment(*self.mark_of(i))); self.mfilter = QLineEdit(); self.mfilter.setPlaceholderText("Filter comments"); self.mfilter.textChanged.connect(lambda: self.fill_marks()); fb = QWidget(); fl = QHBoxLayout(fb); fl.setContentsMargins(12, 0, 12, 8); fl.addWidget(self.mfilter); self.mcards = Cards(self.mlist, True); self.mcards.trash.connect(self.drop_mark); self.mlist.setItemDelegate(self.mcards); self.mlist.setResizeMode(QListView.Adjust); self.mlist.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel); self.mt = QTimer(self, singleShot=True, timeout=self.fill_marks); page("marks", "Comments", self.mlist, ("sheet", "Export list to a spreadsheet", lambda: self.run("csv")), extra=fb)
+        self.mlist = QListWidget(); self.mlist.setWordWrap(True); self.mlist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.mlist.itemClicked.connect(self.to_mark); self.mlist.itemDoubleClicked.connect(lambda i: self.comment(*self.mark_of(i))); self.mfilter = QLineEdit(); self.mfilter.setPlaceholderText("Filter comments"); self.mfilter.textChanged.connect(lambda: self.fill_marks()); fb = QWidget(); fl = QHBoxLayout(fb); fl.setContentsMargins(12, 0, 12, 8); fl.addWidget(self.mfilter); self.mcards = Cards(self.mlist, True); self.mcards.trash.connect(self.drop_mark); self.mlist.setItemDelegate(self.mcards); self.mlist.setResizeMode(QListView.Adjust); self.mlist.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel); self.mt = QTimer(self, singleShot=True, timeout=self.fill_marks); page("marks", "Comments", self.mlist, ("sheet", "Export list to a spreadsheet", lambda: self.run("csv")), ("close", "Hide comments", lambda: self.show_panel("marks", True)), extra=fb)
         self.slist = QListWidget(); self.slist.setWordWrap(True); self.slist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.slist.itemClicked.connect(lambda i: self.show_hit(i.data(Qt.UserRole))); page("search", "Search results", self.slist)
         self.flist = QListWidget(); self.flist.itemClicked.connect(lambda i: (lambda d: self.view.show_box(d[0], d[1]))(i.data(Qt.UserRole))); page("fields", "Form fields", self.flist); self.glist = QListWidget(); self.glist.setWordWrap(True); self.glist.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.glist.setCursor(Qt.PointingHandCursor); self.glist.itemClicked.connect(self.show_sig); page("sigs", "Signatures", self.glist, ("authority", "Trusted authorities", lambda: self.run("trusted")), ("check", "Check signatures", lambda: self.run("checksign")))
         self.alist = QListWidget(); self.alist.itemDoubleClicked.connect(lambda i: self.save_attachment(i.text())); page("files", "Attached files", self.alist, ("add", "Attach a file", lambda: self.run("attach")), ("save", "Save a copy", lambda: self.alist.currentItem() and self.save_attachment(self.alist.currentItem().text())), ("trash", "Remove", self.del_attachment)); self.llist = QListWidget(); self.llist.itemChanged.connect(self.toggle_layer); page("layers", "Layers", self.llist)
@@ -292,10 +323,29 @@ class Window(QMainWindow):
         if n == "Pages" and self.doc: self.show_panel("pages")
     def show_panel(self, k, toggle=False):
         """Comments sit on the right. Everything else shares the panel on the left."""
-        if k == "marks": self.cfg["side"] = on = not (toggle and self.side.isVisible()); self.side.setVisible(on and bool(self.doc)); on and self.fill_marks()
+        if k == "marks":
+            on = not (toggle and self.side.isVisible()); drew = self.side.isVisible() and self.sstack.currentWidget() is self.draw; self.cfg["side"] = on; toggle and (on or drew) and self.cfg.update(drawside=on); self.side_pick = "" if toggle else "marks"; self.fit_side(); on and self.fill_marks()
         elif toggle and self.panel.isVisible(): self.cfg["panel"] = ""; self.panel.hide()
-        else: self.pstack.setCurrentWidget(self.pi[k]); self.cfg["panel"] = k; self.panel.setVisible(bool(self.doc)); self.fill_panel()
+        else: self.pstack.setCurrentWidget(self.pi[k]); self.cfg["panel"] = k; self.panel.setVisible(bool(self.doc)); self.open_up(); self.fill_panel()
         [b.setChecked(self.pstack.currentWidget() is self.pi[q]) for q, b in self.railb.items()]
+    def fit_side(self):
+        """What is on the right: drawing options while drawing or with a drawing picked, otherwise comments, or nothing."""
+        d = bool(self.doc); was = self.side.isVisible() and self.sstack.currentWidget() is self.draw; can = d and self.drawing and self.cfg.get("drawside", True); side = bool(self.cfg.get("side", self.width() >= 1280)); tool = bool(self.view and not self.view.sel)
+        want = d and (side or can and (tool and self.width() >= 1240 or was))   # picking a drawing never moves the page under the mouse
+        if want != self.side.isVisible() and QApplication.mouseButtons() != Qt.NoButton: QTimer.singleShot(60, self.fit_side); return
+        draw = can and self.side_pick != "marks"; self.sidehead.setVisible(can); self.sstack.setCurrentWidget(self.draw if draw else self.mpage); self.st["draw" if draw else "marks"].setChecked(True); self.side.setVisible(want); want and self.open_up()
+    def open_draw(self): self.cfg["drawside"] = True; self.side_pick = ""; self.drawing and not self.side.isVisible() and self.side.show(); self.sstack.setCurrentWidget(self.draw); self.fit_side()
+    def dragged_side(self, pos, i):
+        """Keep the widths. A panel dragged shut is hidden, and its button brings it back at its old width."""
+        self.shutting.start(60)
+    def shut(self):
+        if QApplication.mouseButtons() != Qt.NoButton: self.shutting.start(60); return
+        s = self.split.sizes(); s[0] and self.panel.isVisible() and self.cfg.update(w_panel=s[0]); s[2] and self.side.isVisible() and self.cfg.update(w_side=s[2]); self.save_cfg()
+        if self.panel.isVisible() and not s[0]: self.show_panel(self.key(), True)
+        if self.side.isVisible() and not s[2]: self.show_panel("marks", True)
+    def open_up(self):
+        s = self.split.sizes(); a = self.panel.isVisible() and not s[0]; b = self.side.isVisible() and not s[2]
+        if (a or b) and QApplication.mouseButtons() == Qt.NoButton: w = self.cfg.get("w_panel", 232) if a else s[0]; e = self.cfg.get("w_side", 286) if b else s[2]; self.split.setSizes([w, max(200, sum(s)-w-e), e])
     def sync(self):
         """Match buttons, labels and panels to the open file."""
         d, v, p = self.doc, self.view, self.pdf; self.rail.setVisible(bool(d)); self.modes.setVisible(bool(d)); self.docs.setVisible(self.bar.count() > 1); self.foot.setVisible(bool(d)); self.jobbar.setVisible(bool(self.jobs)); self.jobs and self.status.setText(self.job_text())
@@ -353,20 +403,50 @@ class Window(QMainWindow):
         ms, t = self.opt_target(); kinds = set(NAMES)-{"stamp", "ink", "picture", "redact"}; cad = SAME.get(t) == "cad" or t == "cad"; what = ms[0]["type"] if ms else t; hint = "" if ms else HINT.get(t, ""); tool = t; t, what = ("cloud", "cloud") if t in ("cloudcall", "cloudref") else (t, what); show = t in kinds or cad or t in ("addtext", "date")
         s = dict(self.style(t)); now = self.on_page(); v = self.view; live = bool(v.editor and hasattr(v.editor, "now")); words = now is not None; ob = v.ob if v.tool == "object" else None; show = show or words; now and s.update(now)
         if v.tool == "object" and (ob or ms or v.fsel): hint = ""
-        if ms: a = ms[0]; k = a.get("k", 1); s.update({q: a.get(q) for q in ("font", "bold", "ital")}); s.update({q: a[q] for q in ("color", "op", "width", "size") if q in a}); s.update(fill=a.get("fill"), dash=a.get("dash"), dim=a.get("dim", "on"), size=s["size"]/k)
+        if ms: a = ms[0]; k = a.get("k", 1); s.update({q: a.get(q) for q in ("font", "bold", "ital")}); s.update({q: a[q] for q in ("color", "op", "width", "size") if q in a}); s.update(fill=a.get("fill"), dash=a.get("dash"), dim=a.get("dim", "on"), size=s["size"]/k, width=s["width"]/max(1, k*.8) if "width" in a else s["width"], fop=a.get("fop", s["op"]*(1 if a["type"] in ("text", "callout") else .35)), hatch=a.get("hatch"), bare=a.get("bare"), round=a.get("round", 0), ends=a.get("ends"))
         for b in self.cols+[self.cust]: b.setVisible(show)
         for b in self.cols: b.setChecked(b.color == s["color"])
-        for key, (w, sp) in self.o.items(): use = show and {"width": cad or t in ("pen", "line", "arrow", "rect", "ellipse", "cloud", "polycloud", "polyline", "polygon", "callout", "length", "perimeter", "area"), "size": cad or words or t in ("text", "callout", "addtext", "date", "length", "area", "perimeter", "notes"), "op": not cad and not words and t not in ("addtext", "note", "count", "ref", "notes", "scalebox")}[key]; w.setVisible(use); sp.blockSignals(True); sp.setValue(round(s[key]*(100 if key == "op" else 2 if key == "width" else 1))); sp.blockSignals(False)
-        self.fillb.setVisible(show and what in ("rect", "ellipse", "cloud", "polycloud", "polygon", "duct", "cad:rect", "cad:circle", "cad:duct", "cad:poly")); self.fillb.setChecked(bool(s.get("fill"))); self.stay.setVisible(show and not ms and not cad)
+        for key, (w, sp) in self.o.items(): use = show and {"width": cad or t in ("pen", "line", "arrow", "rect", "ellipse", "cloud", "polycloud", "polyline", "polygon", "callout", "length", "perimeter", "area"), "size": cad or words or t in ("text", "callout", "addtext", "date", "length", "area", "perimeter", "notes"), "op": not cad and not words and t not in ("addtext", "note", "count", "ref", "notes", "scalebox")}[key]; w.setVisible(use); sp.blockSignals(True); sp.setValue(round(s[key], 2) if key == "width" else round(s[key]*(100 if key == "op" else 1))); sp.blockSignals(False)
+        self.fillb.setVisible(show and what in ("rect", "ellipse", "cloud", "polycloud", "polygon", "duct", "cad:rect", "cad:circle", "cad:duct", "cad:poly")); self.fillb.setChecked(bool(s.get("fill"))); self.fillc.setVisible(not self.fillb.isHidden() and bool(s.get("fill"))); s.get("fill") and self.fillc.set(s["fill"]); self.stay.setVisible(show and not ms and not cad)
         self.dash.setVisible(show and (cad or t in ("line", "rect", "ellipse", "polyline", "polygon"))); self.dash.setCurrentIndex(max(0, self.dash.findData(s.get("dash")))); self.dimb.setVisible(show and (cad and what not in ("angle", "cad:angle") or t == "length")); self.dimb.setCurrentIndex(self.dimb.findData(s.get("dim", "above"))); self.wideb.setVisible(what in ("cad:duct", "duct")); self.snapb.setVisible(show and not ms and (cad or t in ("length", "perimeter", "area"))); self.gridb.setVisible(not self.snapb.isHidden())
         if what == "duct": self.wide.setText(G.wide(ms[0]))
         elif what == "cad:duct": self.wide.setText(self.cfg.get("duct", '24"'))
         text = words or t in ("text", "callout", "addtext", "notes"); [w.setVisible(text) for w in (self.fontb, *self.looks.values())]; text and self.fontb.show_font(s.get("font")); [(b.blockSignals(True), b.setChecked(bool(s.get(key))), b.blockSignals(False)) for key, b in self.looks.items()]
         kind = {q["kind"] for q in v.things(ob["page"]).objects if set(q["ops"]) & set(ob["ops"])} if ob else set(); [b.setVisible(bool(ob) and (key != "swap" or kind == {"image"})) for key, b in self.obs.items()]
         one = len(ms) == 1; self.wcall.setVisible(one and what in ("cloud", "polycloud")); self.wref.setVisible(one and what in ("cloud", "polycloud")); self.wnote.setVisible(one and what == "ref")
+        if v.sel and self.from_list != tuple(v.sel): self.from_list = None
+        was, self.drawing = self.drawing, show and not words and t not in ("addtext", "date", "note") and not (ms and self.from_list); self.allb.setVisible(self.drawing and not (self.side.isVisible() and self.sstack.currentWidget() is self.draw and self.cfg.get("drawside", True)))
+        if self.drawing:
+            if not was: self.side_pick = ""
+            one = ms[0] if len(ms) == 1 else None; label = next((it[1] for L in TOOLS.values() for it in L if it and it[2] == "t:"+tool), "Drawing"); self.draw.show_state((NAMES.get(what, "Drawing") if one else f"{len(ms)} drawings") if ms else label.replace("&&", "&"), bool(ms), what, {**s, "cad": cad}, self.dims(one) if one else {"duct": self.cfg.get("duct", '24"')} if what == "cad:duct" else {})
+        self.fit_side()
         self.hint.setText("" if cad else hint); self.hint.setVisible(bool(hint) and not cad); self.opts.setVisible(show); self.opts2.setVisible(any(not w.isHidden() for w in (self.hint, self.dash, self.dimb, self.wideb, self.snapb, self.wcall, self.wref, self.wnote, self.fontb, *self.obs.values()))); self.put_floats()
         if cad and hint and self.hinted != tool: self.say(hint, 6000)
         self.hinted = tool
+    def dims(self, a):
+        """The sizes of a drawing that can be typed: {field: text}"""
+        n = self.view.sel_page; sc = self.pdf.scales.get(n); t = a["type"]
+        if t in ("rect", "ellipse", "cloud"): return {"w": G.fmt_len(a["box"][2], sc), "h": G.fmt_len(a["box"][3], sc)}
+        if t in ("line", "arrow", "length", "duct") and len(a["pts"]) == 2: return {"len": G.fmt_len(G.path_len(a["pts"]), sc), **({"duct": G.wide(a)} if t == "duct" else {})}
+        return {"duct": G.wide(a)} if t == "duct" else {}
+    def set_dim(self, key, text):
+        """A size typed in the drawing options."""
+        if key == "duct": self.wide.setText(text); self.set_duct(); self.sync_opts(); return
+        ms, _ = self.opt_target(); x = G.parse_len(text)
+        if len(ms) != 1: return
+        if not x: self.say("Type a size such as 12' 6\" or 30\"."); self.sync_opts(); return
+        a = ms[0]; old = copy.deepcopy(ms); d = x/self.view.inch(self.view.sel_page)
+        if key == "len":
+            p, q = a["pts"]; L = G.dist(p, q)
+            if not L: return
+            a["pts"] = [p, [p[0]+(q[0]-p[0])*d/L, p[1]+(q[1]-p[1])*d/L]]
+        else: b = list(a["box"]); b[2 if key == "w" else 3] = d; a["box"] = b
+        self.view.sel = self.pdf.set_marks(self.view.sel_page, ms, old); self.sync_opts()
+    def marks_front(self, front=True): v = self.view; v.sel and (self.pdf.order_marks(v.sel_page, v.sel, front), self.sync())
+    def marks_back(self): self.marks_front(False)
+    def marks_gone(self): self.view.sel and self.view.delete_picked()
+    def marks_copy(self):
+        keep = self.cfg.get("clip"); self.c_copy(); self.cfg.get("clip") and self.paste_at(self.view.sel_page); self.cfg["clip"] = keep; self.say("Duplicated.")
     def any_color(self):
         from PySide6.QtWidgets import QColorDialog
         c = QColorDialog.getColor(QColor(self.style(self.opt_target()[1])["color"]), self, "Choose a color"); c.isValid() and self.set_opt("color", c.name())
@@ -381,23 +461,31 @@ class Window(QMainWindow):
         elif w.tool == "object" and w.ob:
             if self.on_page(): w.restyle_things(**{key: val*w.k(w.ob["page"]) if key == "size" else val})
             return
-        ms, t = self.opt_target(); v = val/100 if key == "op" else val/2 if key == "width" else val; st = self.cfg["styles"].setdefault(SAME.get(t, t), {}); col = ms[0].get("color") if ms else self.style(t)["color"]
-        if key == "fill": v = col if val else None
-        if key == "color" and st.get("fill"): st["fill"] = v
+        ms, t = self.opt_target(); v = val/100 if key in ("op", "fop") else val; st = self.cfg["styles"].setdefault(SAME.get(t, t), {}); col = ms[0].get("color") if ms else self.style(t)["color"]
+        if key == "fill": v = val if isinstance(val, str) else (st.get("fcol") or col) if val else None; v and st.update(fcol=v)
         st[key] = v
         if ms:
             old = copy.deepcopy(ms)
             for a in ms:
-                if key == "fill": a.pop("fill", None); v and a.update(fill=v)
+                if key == "fill":
+                    if a["type"] not in CLOSED: continue
+                    if v and not a.get("fill"): a["fop"] = self.style(t)["fop"]
+                    a.pop("fill", None); v and a.update(fill=v)
+                elif key == "fop": a.get("fill") and a.update(fop=v)
+                elif key in ("hatch", "bare", "round", "ends"):
+                    a.pop(key, None); v and a["type"] in {"hatch": CLOSED-{"text", "callout"}, "bare": CLOSED-{"text", "callout"}, "round": {"rect"}, "ends": {"line", "polyline"}}[key] and a.update({key: v})
                 elif key == "size" and "size" in a: a["size"] = v*a.get("k", 1); a["type"] in ("text", "callout") and G.grow(a); a["type"] == "notes" and G.fit_notes(a)
                 elif key in ("font", "bold", "ital"): a[key] = v; a["type"] in ("text", "callout") and G.grow(a); a["type"] == "notes" and G.fit_notes(a)
                 elif key == "dash": a.pop("dash", None); v and a.update(dash=v)
                 elif key == "dim": a["dim"] = v
                 elif key == "width" and "width" in a: a["width"] = v*max(1, a.get("k", 1)*.8)
                 elif key in ("color", "op"):
+                    if key == "op" and a.get("fill") and "fop" not in a: a["fop"] = a.get("op", 1)*(1 if a["type"] in ("text", "callout") else .35)
                     a[key] = v
-                    if key == "color" and a.get("fill"): a["fill"] = v
-            self.view.sel = self.pdf.set_marks(self.view.sel_page, ms, old)
+            kept = self.from_list == tuple(self.view.sel); again = self.mix and self.mix[:2] == (key, self.pdf.rev) and time.monotonic()-self.mix[2] < 1.5; self.view.sel = self.pdf.set_marks(self.view.sel_page, ms, old)
+            if kept: self.from_list = tuple(self.view.sel)
+            if again and len(self.pdf.past) > 1: self.pdf.past.pop()   # one undo step for a run of small changes
+            self.mix = (key, self.pdf.rev, time.monotonic())
         self.sync_opts()
 
     # ------------------------------------------------------------ opening, saving, closing
@@ -442,7 +530,7 @@ class Window(QMainWindow):
     def show_doc(self, i):
         if i < 0 or i >= self.body.count(): return
         self.body.setCurrentIndex(i)
-        if self.doc: self.panel.setVisible(bool(self.cfg.get("panel", "pages"))); self.side.setVisible(bool(self.cfg.get("side", self.width() >= 1280)))
+        if self.doc: self.panel.setVisible(bool(self.cfg.get("panel", "pages"))); self.open_up(); self.fit_side()
         self.sync(); self.fill_panel(); self.view and self.view.setFocus()
     def open_path(self, path, forget=False):
         path = os.path.abspath(path)
@@ -912,7 +1000,7 @@ class Window(QMainWindow):
     def mark_of(self, i): n, x = i.data(Qt.UserRole); return n, next(a for a in self.view.marks(n) if a["xref"] == x)
     def to_mark(self, i):
         if not i.data(Qt.UserRole): return
-        n, a = self.mark_of(i); self.view.set_tool("select"); self.view.show_box(n, G.bounds(a)); self.view.pick([a["xref"]], n)
+        n, a = self.mark_of(i); self.view.set_tool("select"); self.view.show_box(n, G.bounds(a)); self.from_list = (a["xref"],); self.view.pick([a["xref"]], n)
 
     # ------------------------------------------------------------ pages
     def picked_pages(self):

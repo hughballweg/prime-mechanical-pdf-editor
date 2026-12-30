@@ -278,6 +278,10 @@ class Pdf:
                 else: self._drop(n, a["xref"]); out.append(self._write_mark(n, a))
             if any(a["type"] in LINKED for a in marks): m = self._tidy(n, False, {a["id"]: a for a in old or [] if a.get("id") and a["type"] in CLOUDS}, {a.get("id") for a in marks}); out = [m.get(x, x) for x in out]
         return out
+    def order_marks(self, n, xrefs, front):
+        """Draw these over, or under, every other markup on the page."""
+        with self.change("Bring to front" if front else "Send to back"):
+            holder, refs = self._refs(self.doc[n]); L = re.findall(r"(\d+) 0 R", refs); mine = [v for v in L if int(v) in set(xrefs)]; rest = [v for v in L if int(v) not in set(xrefs)]; self._set_refs(self.doc[n], holder, "["+" ".join(v+" 0 R" for v in (rest+mine if front else mine+rest))+"]")
     def remove_marks(self, n, xrefs):
         """Take marks off. What belongs to a cloud goes with it."""
         M = self.marks(n); gone = {a["id"] for a in M if a["xref"] in xrefs and a["type"] in CLOUDS and a.get("id")}; xrefs = set(xrefs) | {a["xref"] for a in M if a.get("cloud") in gone}

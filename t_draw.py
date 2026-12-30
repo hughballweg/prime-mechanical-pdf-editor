@@ -1,0 +1,55 @@
+"""Drawing options on the right, line width, fill and patterns, toolbar sizes and dragging the edges."""
+import os; ROOT = os.path.dirname(os.path.abspath(__file__))
+exec(open(ROOT+'/t_ui.py').read())
+w.cfg.update(side=True, drawside=True, slim=False); w.resize(1440, 900); wait(300)
+w.open_path(ROOT+'/app/sample.pdf'); wait(500); v = w.view; p = w.pdf
+draw = lambda: w.side.isVisible() and w.sstack.currentWidget() is w.draw
+mark = lambda: next(a for a in p.marks(v.sel_page) if a["xref"] == v.sel[0])
+def put(a): x = p.add_mark(0, a); w.sync(); v.pick([x], 0); wait(60); return mark()
+ok('comments show at first', w.side.isVisible() and not draw())
+w.run('t:rect'); wait(150)
+ok('drawing options take over with a tool', draw() and w.draw.fill.isVisible()); shot('d1')
+w.run('t:select'); wait(150); ok('comments come back', w.side.isVisible() and not draw())
+k = 3.0; a = put({"type": "rect", "box": [400, 300, 300, 200], "color": "#e0232e", "op": 1, "width": 1.5*k*.8, "k": k, "id": "a1", "page": 0})
+ok('drawing options for a picked drawing', draw()); ok('width reads true on a large sheet', abs(w.o["width"][1].value()-1.5) < .01, w.o["width"][1].value())
+seen = []
+for i in range(8): w.o["width"][1].stepUp(); wait(30); seen.append(round(mark()["width"]/(k*.8), 2))
+ok('each click adds half a point', seen == [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5], seen)
+for i in range(4): w.o["width"][1].stepDown(); wait(30)
+ok('and takes it off again', abs(mark()["width"]/(k*.8)-3.5) < .01)
+p.undo(); w.sync(); wait(60); b = next(m for m in p.marks(0) if m["type"] == "rect" and m["box"][0] == 400); ok('one undo for a run of clicks', abs(b["width"]-1.5*k*.8) < .01, b["width"])
+v.pick([b["xref"]], 0); wait(60)
+w.draw.fill.click(); wait(60); ok('fill keeps the line color', mark().get("fill") and mark()["color"] == "#e0232e")
+w.draw.fcol.picked.emit("#1565c0"); wait(40); w.draw.color.picked.emit("#1b8a3a"); wait(40); ok('fill and line colors are separate', (mark()["fill"], mark()["color"]) == ("#1565c0", "#1b8a3a"))
+w.draw.fop.b.setValue(80); wait(40); w.draw.op.b.setValue(50); wait(40); ok('and so are their opacities', (mark()["fop"], mark()["op"]) == (.8, .5), (mark()["fop"], mark()["op"]))
+w.set_opt("hatch", "diag"); wait(40); w.set_opt("round", 20); wait(40); w.set_opt("dash", "phantom"); wait(60); m = mark(); ok('pattern, corners and line style', (m["hatch"], m["round"], m["dash"]) == ("diag", 20, "phantom")); shot('d2')
+w.set_opt("bare", True); wait(40); ok('no outline', mark().get("bare")); w.set_opt("bare", False); w.set_opt("hatch", None); wait(40); ok('and back', not mark().get("bare") and not mark().get("hatch"))
+w.set_dim("w", "2'"); wait(60); ok('typed width', abs(mark()["box"][2]*v.inch(0)-24) < .01, w.dims(mark())); w.set_dim("w", "nonsense"); ok('nonsense changes nothing', abs(mark()["box"][2]*v.inch(0)-24) < .01)
+l = put({"type": "line", "pts": [[500, 700], [900, 760]], "color": "#1565c0", "op": 1, "width": 4, "k": 2, "id": "a2", "page": 0})
+for e in ("end", "start", "both", "dots", "ticks"): w.set_opt("ends", e); wait(30); ok('line ends '+e, mark()["ends"] == e and len(G.shapes(mark())) >= 2)
+x0 = mark()["pts"][0]; w.set_dim("len", "3'"); wait(40); ok('typed length keeps the start', abs(G.path_len(mark()["pts"])*v.inch(0)-36) < .01 and mark()["pts"][0] == x0); shot('d3')
+ids = lambda: [q["id"] for q in p.marks(0)]
+w.marks_back(); wait(60); ok('to back', ids()[0] == "a2", ids()); w.marks_front(); wait(60); ok('to front', ids()[-1] == "a2", ids())
+c = len(ids()); w.marks_copy(); wait(60); ok('duplicate', len(ids()) == c+1); w.marks_gone(); wait(60); ok('delete', len(ids()) == c)
+v.pick([], 0); wait(60); ok('comments again', not draw() and w.side.isVisible())
+w.show_panel("marks", True); wait(60); ok('hide comments', not w.side.isVisible()); r = w.stage.width()
+v.pick([next(q["xref"] for q in p.marks(0) if q["id"] == "a1")], 0); wait(80); ok('picking does not move the page when hidden', not w.side.isVisible() and w.allb.isVisible()); shot('d4')
+w.allb.click(); wait(80); ok('the button opens the options', draw()); v.pick([], 0); wait(80); ok('and they go away after', not w.side.isVisible())
+w.show_panel("marks"); wait(60); ok('comments back', w.side.isVisible() and not draw())
+# saved file
+f = os.path.join(os.environ.get("TEMP", "/tmp"), "t_draw.pdf"); open(f, "wb").write(p.doc.tobytes()); import fitz as F
+d = F.open(f); an = [q for q in d[0].annots()]; ok('the saved file holds the drawings', len(an) >= 2); d[0].get_pixmap(dpi=60).save(os.path.join(os.environ.get("TEMP", "/tmp"), "s_dsaved.png")); d.close()
+# edges
+def pull(h, dx, y=200):
+    a = QPoint(h.width()//2, y); QTest.mousePress(h, Qt.LeftButton, pos=a); g = h.mapToGlobal(a)
+    for i in range(1, 6): QTest.mouseMove(h, h.mapFromGlobal(g+QPoint(dx*i//5, 0))); wait(20)
+    QTest.mouseRelease(h, Qt.LeftButton, pos=h.mapFromGlobal(g+QPoint(dx, 0))); wait(120)
+q = w.rail.width(); pull(w.grip, 70); ok('left toolbar gets wider', abs(w.rail.width()-q-70) < 8, (q, w.rail.width())); pull(w.grip, -(w.rail.width()-40)); ok('and down to icons', w.slim and w.rail.width() < 80, w.rail.width()); pull(w.grip, 120); ok('and back', not w.slim)
+QTest.mouseDClick(w.grip, Qt.LeftButton); wait(60); ok('double-click for the usual width', "rail_w" not in w.cfg)
+q = w.panel.width(); pull(w.split.handle(1), 60); ok('pages panel gets wider', w.panel.width() > q+40, (q, w.panel.width())); q = w.side.width(); pull(w.split.handle(2), -70); ok('comments get wider', w.side.width() > q+50, (q, w.side.width())); kept = w.side.width()
+pull(w.split.handle(2), kept+30); ok('dragged shut is hidden', not w.side.isVisible() and not w.cfg["side"]); w.show_panel("marks", True); wait(120); ok('and comes back at its width', w.side.isVisible() and abs(w.side.width()-kept) < 12, (kept, w.side.width()))
+# toolbar size
+h0 = w.top.height(); w.cfg.update(bar_size=1.3, bar_gap=10); w.resize(1900, 1000); w.fit_rail(); wait(200); ok('larger toolbar', w.top.height() == round(54*1.3) and w.u == 1.3, w.top.height()); w.run('t:rect'); wait(200); shot('d5'); w.run('t:select')
+w.cfg.update(bar_size=None, bar_gap=None); w.resize(2560, 1300); w.fit_rail(); wait(200); ok('fits a large monitor by itself', w.u == 1.3, w.u); v.pick([next(q["xref"] for q in p.marks(0) if q["id"] == "a1")], 0); wait(200); shot('d6')
+w.cfg.update(bar_size=1.5); w.resize(1100, 760); w.fit_rail(); wait(200); ok('never too large for the window', w.u == 1, w.u); shot('d7'); w.cfg.update(bar_size=None); w.resize(1440, 900); w.fit_rail(); wait(100); ok('usual size again', w.top.height() == h0)
+print('errors', len(errs))

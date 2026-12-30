@@ -106,7 +106,11 @@ QMainWindow, QDialog, QMessageBox { background: @card; } View { background: @des
 #title { font-size: 16px; font-weight: 600; padding: 10px 12px 9px 14px; } #pbar QToolButton { border: 0; border-radius: 7px; padding: 5px; font-weight: 500; } #pbar QToolButton:hover { background: @soft; }
 #panel QListWidget, #panel QTreeWidget, #side QListWidget { border: 0; background: @card; outline: 0; } #panel QListWidget::item { border-radius: 7px; padding: 5px; } #panel QListWidget::item:hover, #panel QTreeWidget::item:hover { background: @soft; } #panel QListWidget::item:selected, #panel QTreeWidget::item:selected { background: @tint; color: @ink; } #panel QTreeWidget::item { padding: 5px 2px; } #panel #thumbs::item, #panel #thumbs::item:hover, #panel #thumbs::item:selected { background: transparent; }
 #filter { margin: 0 12px 8px; }
-QSplitter::handle { background: transparent; }
+QSplitter::handle { background: transparent; } QSplitter::handle:hover, QSplitter::handle:pressed { background: @accent; }
+#draw, #drawin { background: @card; border: 0; } #drawin QLabel, #drawin QWidget { background: transparent; } #part { font-weight: 600; font-size: 15px; } #sidehead { background: @card; border-bottom: 1px solid @line; } #sidehead QPushButton { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 6px 8px; color: @dim; font-weight: 600; min-width: 0; } #sidehead QPushButton:hover { color: @ink; } #sidehead QPushButton:checked { color: @accent; border-bottom: 2px solid @accent; } #sidehead QToolButton { border: 0; border-radius: 7px; padding: 5px; } #sidehead QToolButton:hover { background: @soft; }
+#draw QToolButton#dot { padding: 1px; border: 2px solid transparent; border-radius: 15px; } #draw QToolButton#dot:checked { border-color: @accent; } #draw QPushButton#wide { padding: 7px 10px; font-weight: 500; min-width: 0; background: @card; border: 1px solid @edge; border-radius: 8px; } #draw QPushButton#wide:hover { background: @soft; } #draw QLineEdit, #draw QDoubleSpinBox, #draw QComboBox { background: @card; padding: 5px 8px; }
+QSlider { min-height: 22px; background: transparent; } QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: @edge; } QSlider::sub-page:horizontal { height: 4px; border-radius: 2px; background: @accent; } QSlider::handle:horizontal { width: 14px; height: 14px; margin: -6px 0; border-radius: 8px; background: @card; border: 2px solid @accent; } QSlider::handle:horizontal:hover { background: @tint; }
+#opts QLabel, #opts QCheckBox, #opts QComboBox, #opts QSpinBox, #opts QDoubleSpinBox, #opts QLineEdit, #opts QToolButton, #zoom QLabel, #zoom QLineEdit, #zoom QToolButton, #finder QLineEdit, #finder QLabel { font-size: 14px; }
 #opts QToolButton, #zoom QToolButton, #finder QToolButton { border: 0; border-radius: 7px; padding: 6px; font-weight: 500; } #opts QToolButton:hover, #zoom QToolButton:hover, #finder QToolButton:hover { background: @soft; } #opts QToolButton:pressed, #zoom QToolButton:pressed { background: @hover; } #opts QToolButton#dot { padding: 1px; border: 2px solid transparent; border-radius: 15px; } #opts QToolButton#dot:checked { border-color: @ink; background: @card; } #hint, #dim { color: @dim; } #bit { background: @line; }
 #zoom QLineEdit { padding: 3px 4px; } #finder QLineEdit { min-width: 210px; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QDateEdit { background: @card; border: 1px solid @edge; border-radius: 7px; padding: 6px 9px; selection-background-color: @accent; selection-color: @onaccent; } QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover, QDateEdit:hover { border-color: @edge2; } QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus, QDateEdit:focus { border: 1px solid @accent; }
@@ -130,7 +134,12 @@ QProgressBar { border: 0; background: @line; border-radius: 4px; } QProgressBar:
 """
 
 
-def sheet(): return re.sub(r"@([a-z]\w*)", lambda m: C[m[1]], QSS.replace("@F", fonts()).replace("@U", os.path.join(ROOT, "ui").replace("\\", "/")))
+BARS = ("#top", "#save", "#more", "#rail", "#tool", "#docs", "#opts", "#zoom", "#finder", "#keys", "#pbar", "#title", "#news", "#hint")
+def sheet(u=1):
+    """u: how much larger the toolbars are than usual. Windows and pages keep their size."""
+    def rule(m): return m[1]+"{"+re.sub(r"(\d+(?:\.\d+)?)px", lambda n: n[0] if float(n[1]) < 2 else f"{round(float(n[1])*u)}px", m[2])+"}" if any(b in m[1] for b in BARS) and "#dot" not in m[1] else m[0]
+    q = QSS if u == 1 else re.sub(r"([^{}]+)\{([^{}]*)\}", rule, QSS)
+    return re.sub(r"@([a-z]\w*)", lambda m: C[m[1]], q.replace("@F", fonts()).replace("@U", os.path.join(ROOT, "ui").replace("\\", "/")))
 
 
 class Paper(QWidget):

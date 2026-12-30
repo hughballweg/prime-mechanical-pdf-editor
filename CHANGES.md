@@ -1,5 +1,15 @@
 # What's new
 
+## 1.9.0
+
+- Drawing options now open on the right while you draw or have a drawing picked, in place of the comments. The quick options above the page are still there.
+- Line and fill each have their own color and their own opacity.
+- New choices: fill patterns, fill without an outline, round corners, more line styles, and arrows, dots or ticks on line ends.
+- Type an exact size for a box or a line, duplicate it, or put it in front of or behind other drawings.
+- Fixed: the arrows for line width jumped too far on large sheets and then stopped working.
+- Drag the edges of the left toolbar, the Pages panel and the comments to resize them. Drag one shut to hide it, or use the X.
+- The toolbars grow on large monitors. Choose their size and spacing in Settings, or right-click the left toolbar.
+
 ## 1.8.0
 
 - Add from open files: put pages from one open PDF before or after any page in another. It's on the Pages tab, and it includes changes you haven't saved yet.

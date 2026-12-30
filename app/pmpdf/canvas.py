@@ -240,7 +240,10 @@ class View(QAbstractScrollArea):
     def new(self, a, n):
         o = self.app.style("cad" if a.get("cad") else a["type"]); k = self.k(n); a = dict(a); a.setdefault("color", o["color"]); a.setdefault("op", o["op"]); a.setdefault("k", k); a["author"] = self.app.author()
         if a["type"] not in ("text", "stamp", "check", "cross", "dot", "ink", "note", "count", "ref", "notes", "scalebox") and "quads" not in a: a.setdefault("width", o["width"]*max(1, k*.8))
-        if o.get("fill") and a["type"] in ("rect", "ellipse", "cloud", "polygon", "polycloud", "duct"): a.setdefault("fill", o["fill"])
+        if o.get("fill") and a["type"] in ("rect", "ellipse", "cloud", "polygon", "polycloud", "duct", "text", "callout"):
+            if "fill" not in a: a["fill"] = o["fill"]; a["fop"] = o["fop"]; [a.update({q: o[q]}) for q in ("hatch", "bare") if o.get(q) and a["type"] not in ("text", "callout")]
+        if o.get("round") and a["type"] == "rect": a.setdefault("round", o["round"])
+        if o.get("ends") and a["type"] in ("line", "polyline"): a.setdefault("ends", o["ends"])
         if a["type"] in ("text", "callout"): a.setdefault("size", o["size"]*k); a.setdefault("text", ""); [a.setdefault(q, o[q]) for q in ("font", "bold", "ital") if o.get(q)]
         if o.get("dash") and a["type"] != "length": a.setdefault("dash", o["dash"])
         if G.scaled(a): a["scale"] = self.pdf.scales.get(n); a["size"] = o["size"]*.92*k
