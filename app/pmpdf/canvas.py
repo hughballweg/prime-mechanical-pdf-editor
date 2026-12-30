@@ -119,9 +119,8 @@ class View(QAbstractScrollArea):
         try: p = self.pdf.page(self.cur) if hasattr(self.pdf, "page") else self.pdf.doc[self.cur]; m = p.get_pixmap(matrix=fitz.Matrix(420/p.rect.width, 420/p.rect.width), alpha=False); return QImage(m.samples, m.width, m.height, m.stride, QImage.Format_RGB888).copy()
         except Exception: return None
     def things(self, n): return self.cache("o", n, lambda n: self.app.busy(self.pdf.layout, n))
-    def _tile(self, key):
-        n, z, i, j = key; f = z*UNIT;  # z holds the screen's scaling too, so a page moved to another screen is drawn again
-         w, h = self.pdf.size(n); clip = fitz.IRect(i*TILE, j*TILE, min(math.ceil(w*f), (i+1)*TILE), min(math.ceil(h*f), (j+1)*TILE))
+    def _tile(self, key):   # z holds the screen's scaling too, so a page moved to another screen is drawn again
+        n, z, i, j = key; f = z*UNIT; w, h = self.pdf.size(n); clip = fitz.IRect(i*TILE, j*TILE, min(math.ceil(w*f), (i+1)*TILE), min(math.ceil(h*f), (j+1)*TILE))
         if clip.is_empty: return QPixmap(1, 1)
         pm = self.list(n).get_pixmap(matrix=fitz.Matrix(f, f), clip=fitz.Rect(clip.x0/f, clip.y0/f, clip.x1/f, clip.y1/f), alpha=0); im = QImage(pm.samples, pm.width, pm.height, pm.stride, QImage.Format_RGB888).copy(); return QPixmap.fromImage(im)
     def _work(self):
