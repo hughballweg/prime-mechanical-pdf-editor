@@ -19,7 +19,7 @@ def answer(vals):
     def f(parent,title,fields,okk='OK',text='',check=None):
         r={k:(v[0] if v else None) for k,_,kind,*v in fields}; r={k:({'text':'','long':'','password':''}.get(kind,r[k]) if r[k] is None else r[k]) for k,_,kind,*v in fields}; r.update({k:v for k,v in vals.items() if k in r}); m=check(r) if check else None; m and print('CHECK',title,m); return None if m else r
     W.form=f
-W.form=lambda *a,**k:None; W.settings=lambda parent,now,pick,fields:{k:(v[0] if v else None) for k,_,kind,*v in fields}
+W.form=lambda *a,**k:None; W.Window.ask_settings=lambda self,b:b.values()
 W.sure=lambda *a:True; W.tell=lambda *a:print('TELL',a[1])
 def at(n,x,y): v=w.view; r=v.rect(n); s=v.z*W.UNIT; return QPoint(int(r.x()+x*s),int(r.y()+y*s))
 def click(n,x,y,k=Qt.NoModifier): QTest.mouseClick(w.view.viewport(),Qt.LeftButton,k,at(n,x,y)); wait(20)

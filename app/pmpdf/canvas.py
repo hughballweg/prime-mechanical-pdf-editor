@@ -2,7 +2,7 @@
 import copy, math, re, time, uuid
 import fitz
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QCursor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF, QWheelEvent
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QComboBox, QLineEdit, QListWidget, QPlainTextEdit, QToolTip
 from . import fonts, geom as G, snap, spell, theme
 from .engine import style_of
@@ -769,13 +769,14 @@ class View(QAbstractScrollArea):
                 if w is not None: self.textsel = [(h[0], w)]; self.viewport().update()
         else: self.mousePressEvent(e)
     def wheelEvent(self, e):
-        if e.modifiers() & Qt.ControlModifier: self.set_zoom(self.z*(1.0015**e.angleDelta().y()), e.position()); return
+        if bool(e.modifiers() & Qt.ControlModifier) != bool(self.app.cfg.get("wheel_zoom")) and not e.modifiers() & Qt.ShiftModifier: self.set_zoom(self.z*(1.0015**e.angleDelta().y()), e.position()); return
         if "scroll" not in self.mode:
             v = self.verticalScrollBar(); d = e.angleDelta().y()
             if d < 0 and v.value() == v.maximum() or d > 0 and v.value() == v.minimum():
                 n = self.cur+(1 if d < 0 else -1)*(2 if "two" in self.mode else 1)
                 if 0 <= n < len(self.pdf): self.go(n, 0 if d < 0 else None); d > 0 and v.setValue(v.maximum())
                 return
+        if e.modifiers() & Qt.ControlModifier: e = QWheelEvent(e.position(), e.globalPosition(), e.pixelDelta(), e.angleDelta(), e.buttons(), Qt.NoModifier, e.phase(), e.inverted())
         super().wheelEvent(e)
     def keyPressEvent(self, e):
         k = e.key(); v = self.verticalScrollBar(); step = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}.get(k)

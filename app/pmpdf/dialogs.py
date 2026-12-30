@@ -43,9 +43,6 @@ class ThemeGrid(QWidget):
         for i, k in enumerate(theme.THEMES): b = ThemeCard(k); b.setChecked(k == now); grp.addButton(b); g.addWidget(b, i//4, i%4); b.clicked.connect(lambda _=0, k=k: pick(k)); self.cards[k] = b
 
 
-def settings(parent, now, pick, fields): return form(parent, "Settings", fields, "Save", top=("Colors", ThemeGrid(now, pick)))
-
-
 def form(parent, title, fields, ok="OK", text="", check=None, top=None, no="Cancel", ask=False):
     """fields: [(key, label, kind, value, extra)]. Returns {key: value} or None when cancelled."""
     d = QDialog(parent); d.setWindowTitle(title); d.setMinimumWidth(690 if top else 460); v = QVBoxLayout(d); v.setContentsMargins(26, 22, 26, 22); v.setSpacing(14); v.addWidget(QLabel(title, objectName="big"))

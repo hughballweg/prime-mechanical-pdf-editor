@@ -37,6 +37,7 @@ def work():
         to(*button(1)); nap(1.2); grab('hover'); click(*button(1)); c=client(); ok('full size',U.IsZoomed(H)!=0); ok('taskbar stays clear',near(c,wk,1),(c,wk)); grab('full')
         click(*button(1)); ok('smaller again',near(rect(),z),(rect(),z))
         click(*bar(),2); ok('double-click fills',U.IsZoomed(H)!=0 and near(client(),wk,1)); click(*bar(),2); ok('double-click back',near(rect(),z),(rect(),z))
+        a,b=spots(); drag(a,b); ok('a page dragged in the sidebar with the mouse',[moves[i:i+2] for i in range(0,len(moves),2)]==[[[0],2]] and first()!=was,(moves,a,b)); grab('dragged')
         x,y=bar(); drag((x,y),(x,al[1])); ok('drag to the top fills',U.IsZoomed(H)!=0,rect()); U.ShowWindow(H,9); nap(.6)
         keys(0x5B,0x25); r=rect(); grab('snapped'); print('snap left',r,flush=True); ok('snap to the side',r[0]<=al[0]+1 and r[3]>=wk[3]-12 and r[2]-r[0]<=max((wk[2]-wk[0])/2+20,1130),r); keys(0x1B); U.ShowWindow(H,9); nap(.6)
         click(*button(0)); ok('minimize',U.IsIconic(H)!=0); U.ShowWindow(H,9); nap(.8); ok('back from the taskbar',U.IsIconic(H)==0); U.SetForegroundWindow(H); nap(.3)
@@ -44,6 +45,9 @@ def work():
     except Exception as e: errs.append(e); traceback.print_exc()
     done.append(1)
 w.run('sample'); wait(500); w.setGeometry(100,60,1200,700); w.raise_(); w.activateWindow(); w.close_doc=lambda i:(w.bar.removeTab(i),True)[1]; app.setQuitOnLastWindowClosed(False); wait(300)
+def spots():
+    t=w.thumbs; r=[t.visualItemRect(t.item(i)) for i in (0,1)]; p=[t.viewport().mapToGlobal(q) for q in (r[0].center(),r[1].center()+QPoint(0,50))]; k=w.devicePixelRatioF(); return [(q.x()*k,q.y()*k) for q in p]
+moves=[]; first=lambda: w.pdf.doc[0].get_text()[:60]; was=first(); w.thumbs.dropped.connect(lambda n,at: moves.extend((n,at)))
 threading.Thread(target=work,daemon=True).start(); t=time.time()  # exec, not qWait: moving a window has a loop of its own, and qWait would hold the thread up
 def look():
     if done or time.time()-t>100: ok('finished',bool(done)); print('errors',len(errs),flush=True); os._exit(0)

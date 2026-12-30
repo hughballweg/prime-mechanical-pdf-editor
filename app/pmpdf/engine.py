@@ -307,7 +307,7 @@ class Pdf:
                 a, b, c, d = max(0, int((x-pad)*f)), max(0, int((y-pad)*f)), min(pw, math.ceil((x+w+pad)*f)), min(ph, math.ceil((y+h+pad)*f)); v = T[d][c]-T[b][c]-T[d][a]+T[b][a]; cost = (i*step/W+j*step/H)+(.45+v/full*6 if v else 0)
                 if best is None or cost < best[0]: best = (cost, x, y)
         return [max(0, best[1] if best else x1), max(0, best[2] if best else y1)]
-    def set_scale(self, sc, pages):
+    def set_scale(self, sc, pages, box=True):
         """Set or clear the scale of pages. Lengths stay as drawn and show new sizes; ducts keep their real width, so they are drawn wider or narrower."""
         with self.change("Set scale"):
             for n in pages:
@@ -319,7 +319,7 @@ class Pdf:
                     if G.scaled(a): self._drop(n, a["xref"]); self._write_mark(n, a)
                 B = [a for a in M if a["type"] == "scalebox"]
                 for a in B: self._drop(n, a["xref"])
-                if not sc: continue
+                if not sc or not (B or box): continue
                 w, h = self.size(n); k = G.page_k(w, h); p = G.scale_plan(sc, (w, h), k, B[0].get("zoom", 1) if B else 1); a = {"type": "scalebox", "k": k, "color": "#111111", **(B[0] if B else {"author": self.author}), "scale": sc, "paper": [w, h]}
                 if B:  # it stays where it was put; the corner nearest the page's own corner holds still
                     x, y, ow, oh = a["box"]; a["box"] = list(a["box"]); G.set_size(a, p["w"], p["h"]); nw, nh = a["box"][2:]; a["box"][:2] = [max(0, x+ow-nw) if x+ow/2 > w/2 else x, max(0, y+oh-nh) if y+oh/2 > h/2 else y]

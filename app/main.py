@@ -20,7 +20,7 @@ def main():
         c.readyRead.connect(read)
     srv.newConnection.connect(take); (w.win.fill() if w.win else w.showMaximized()) if "--test" not in sys.argv else w.show(); sys.excepthook = lambda t, e, tb: (Window.front().log(e), Window.front().say("Something went wrong. Your file is still open. Save it under a new name to be safe."))
     up = Window.start_updates(w.home); look = lambda: w.cfg.get("updates", True) and up.look(); again = QTimer(interval=30*60*1000); again.timeout.connect(look); again.start()
-    QTimer.singleShot(0, lambda: ([w.open_path(f) for f in files], w.reopen(), w.recover())); QTimer.singleShot(1500, look); return app.exec()
+    QTimer.singleShot(0, lambda: ([w.open_path(f) for f in files], w.reopen(bool(files)), w.recover())); QTimer.singleShot(1500, look); return app.exec()
 
 
 if __name__ == "__main__": sys.exit(main())
