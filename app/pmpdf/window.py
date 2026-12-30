@@ -12,7 +12,8 @@ from .frame import WIN, Frame
 from .icons import icon, logo
 from . import spell
 from .tabs import Tabs
-from .update import Updater
+from .update import Updater, history, quiet
+from .whatsnew import UpdateWindow, WhatsNew
 from .look import CARD, Cards, Float, FontBox, face, rounded, sheet, tint_title
 
 APP = "Prime Mechanical PDF Editor"
@@ -89,6 +90,7 @@ class Window(QMainWindow):
     win = None; ALL = []
     def __init__(self, home=HOME, like=None):
         super().__init__(); self.home = home; os.makedirs(os.path.join(home, "recovery"), exist_ok=True); self.cfg = {"name": "", "styles": {}, "recent": [], "stay": False, "signs": {}, "stamps": [], "ids": []}; Window.ALL.append(self)
+        self.fresh = not os.path.exists(os.path.join(home, "settings.json"))
         try: self.cfg.update(json.load(open(os.path.join(home, "settings.json"), encoding="utf-8")))
         except Exception: pass
         if like: self.cfg = like.cfg
@@ -122,11 +124,13 @@ class Window(QMainWindow):
         for name, items in TOOLS.items(): b = QToolButton(objectName="mode"); b.setText(name); b.setCheckable(True); b.setAutoExclusive(True); b.setFocusPolicy(Qt.NoFocus); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(lambda _=0, n=name: self.show_tab(n)); b.setFixedHeight(54); mh.addWidget(b); self.tabs[name] = b; self.stack.addWidget(Rail(self, items))
         h.addStretch(1); self.b_undo, self.b_redo = white("undo", "Undo (Ctrl+Z)", lambda: self.run("undo")), white("redo", "Redo (Ctrl+Y)", lambda: self.run("redo")); self.b_find = white("find", "Find in this PDF (Ctrl+F)", lambda: self.show_find(self.finder.isHidden())); self.b_print = white("print", "Print (Ctrl+P)", lambda: self.run("print")); self.railb = {}; self.b_panel = white("panel", "Show or hide the left panel", lambda: self.show_panel(self.key(), True)); self.b_side = white("side", "Show or hide comments", lambda: self.show_panel("marks", True)); self.b_gear = white("gear", "Settings and colors", lambda: self.run("settings")); hb = white("help", "Help", lambda: self.drop(hb, "help", True))
         for b in (self.b_undo, self.b_redo, self.b_find, self.b_print, self.b_panel, self.b_side, self.b_gear, hb): h.addWidget(b)
-        self.b_new = QPushButton("Update", objectName="newer"); self.b_new.setFixedHeight(32); self.b_new.setFocusPolicy(Qt.NoFocus); self.b_new.setCursor(Qt.PointingHandCursor); self.b_new.clicked.connect(self.c_update); h.addSpacing(6); h.addWidget(self.b_new); self.b_new.hide()
         h.addSpacing(6); g = QHBoxLayout(); g.setSpacing(0); self.b_save = QPushButton("Save", objectName="save"); self.b_save.setToolTip("Save (Ctrl+S)"); self.b_save.setFocusPolicy(Qt.NoFocus); self.b_save.setFixedSize(72, 36); self.b_save.clicked.connect(lambda: self.run("save")); self.b_more = QToolButton(objectName="more"); self.dye(lambda: self.b_more.setIcon(icon("down", 18, "onsave"))); self.b_more.setIconSize(QSize(18, 18)); self.b_more.setFixedHeight(36); self.b_more.setToolTip("More ways to save"); self.b_more.setFocusPolicy(Qt.NoFocus); self.b_more.clicked.connect(lambda: self.drop(self.b_more, "save", True)); g.addWidget(self.b_save); g.addWidget(self.b_more); h.addLayout(g); v.addWidget(top)
         if self.win: h.addSpacing(10); [(b.setFixedHeight(53), h.addWidget(b, 0, Qt.AlignTop)) for b in (self.win.min, self.win.max, self.win.shut)]; self.win.bars.append(top)
         # tools down the left, then the open files, panels and page
         mid = QHBoxLayout(); mid.setContentsMargins(0, 0, 0, 0); mid.setSpacing(0); v.addLayout(mid, 1); self.rail = QWidget(objectName="rail"); l = QVBoxLayout(self.rail); l.setContentsMargins(0, 0, 0, 6); l.setSpacing(0); l.addWidget(self.stack, 1); self.b_slim = QPushButton(objectName="tool"); self.b_slim.setIconSize(QSize(20, 20)); self.b_slim.setFixedHeight(32); self.b_slim.setFocusPolicy(Qt.NoFocus); self.b_slim.clicked.connect(self.flip_rail); k = QHBoxLayout(); k.setContentsMargins(8, 4, 8, 0); k.addWidget(self.b_slim); l.addLayout(k); mid.addWidget(self.rail); col = QVBoxLayout(); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(0); mid.addLayout(col, 1)
+        self.news = QWidget(objectName="news"); h = QHBoxLayout(self.news); h.setContentsMargins(18, 7, 12, 7); h.setSpacing(8); self.newsl = QLabel(objectName="newsl"); self.newsl.setTextFormat(Qt.RichText); self.newsl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred); h.addWidget(self.newsl, 1)
+        for t, name, act in (("What's new", "newsb", lambda: self.show_new(True)), ("Update now", "newsgo", lambda: self.update_now()), ("Later", "newsb", lambda: self.update_later())): k = QPushButton(t, objectName=name); k.setFocusPolicy(Qt.NoFocus); k.setCursor(Qt.PointingHandCursor); k.clicked.connect(act); h.addWidget(k)
+        root.layout().insertWidget(1, self.news); self.news.hide()
         self.docs = QWidget(objectName="docs"); self.win and self.win.bars.append(self.docs); h = QHBoxLayout(self.docs); h.setContentsMargins(6, 0, 8, 0); h.setSpacing(2); self.bar = Tabs(self); self.bar.moved.connect(self.slide_doc); self.bar.setExpanding(False); self.bar.setTabsClosable(False); self.bar.setMovable(False); self.bar.setElideMode(Qt.ElideMiddle); self.bar.setDrawBase(False); self.bar.setFocusPolicy(Qt.NoFocus); self.bar.setIconSize(QSize(17, 17)); self.bar.addTab("Start"); self.bar.setTabVisible(0, self is self.ALL[0]); self.dye(lambda: self.bar.setTabIcon(0, icon("house", 17))); self.bar.currentChanged.connect(self.show_doc); self.bar.tabCloseRequested.connect(self.close_doc); h.addWidget(self.bar); nb = self.flat("add", "New or open", lambda: self.drop(nb, "new"), size=17); h.addWidget(nb, 0, Qt.AlignVCenter); h.addStretch(1); col.addWidget(self.docs)
         self.split = QSplitter(); self.split.setHandleWidth(3); self.split.setChildrenCollapsible(False); col.addWidget(self.split, 1); self.panel = QWidget(objectName="panel"); self.panel.setAttribute(Qt.WA_StyledBackground); self.panel.setMinimumWidth(216); self.stage = QWidget(); sl = QVBoxLayout(self.stage); sl.setContentsMargins(0, 0, 0, 0); self.body = QStackedWidget(); sl.addWidget(self.body); self.side = QWidget(objectName="side"); self.side.setAttribute(Qt.WA_StyledBackground); self.side.setMinimumWidth(230); [self.split.addWidget(w) for w in (self.panel, self.stage, self.side)]; self.split.setStretchFactor(1, 1); self.split.setSizes([232, 1000, 280])
         self.build_panels(); self.build_start(); self.body.addWidget(self.start); self.build_floats(); self.stage.installEventFilter(self)
@@ -237,7 +241,7 @@ class Window(QMainWindow):
         try: return f(*a)
         finally: QApplication.restoreOverrideCursor()
     def run(self, c):
-        need = c.split(":")[0] not in ("open", "new", "fromfiles", "fromclip", "combine", "sample", "keys", "settings", "about", "full", "compare", "formsheet", "trusted", "update", "quit")
+        need = c.split(":")[0] not in ("open", "new", "fromfiles", "fromclip", "combine", "sample", "keys", "settings", "about", "full", "compare", "formsheet", "trusted", "update", "news", "quit")
         if need and not self.doc: self.say("Open a PDF first."); return
         if self.view: self.view.finish_edit(); self.view.close_field()
         try:
@@ -528,7 +532,7 @@ class Window(QMainWindow):
         elif k == "new": add("open", "Open a PDF", "open", "Ctrl+O"); add("new", "New blank PDF", "new", "Ctrl+N"); add("frompdf", "Make a PDF from files", "fromfiles"); add("merge", "Combine files", "combine")
         elif k == "save": 
             for it in (("save", "Save as", "saveas"), ("lock", "Save a protected copy", "password"), ("shrink", "Reduce file size", "shrink"), None, ("word", "Export to Word", "to:word"), ("excel", "Export to Excel", "to:excel"), ("ppt", "Export to PowerPoint", "to:ppt"), ("pics", "Export to pictures", "to:images"), ("txt", "Export to text", "to:text"), None, ("mail", "Email this file", "mail")): m.addSeparator() if it is None else add(*it)
-        elif k == "help": add("info", "Shortcuts", "keys"); add("length", "Sample file", "sample"); add("gear", "Settings", "settings"); m.addSeparator(); add("update", "Check for updates", "update"); add("info", "About", "about")
+        elif k == "help": add("info", "Shortcuts", "keys"); add("length", "Sample file", "sample"); add("gear", "Settings", "settings"); m.addSeparator(); add("update", "Check for updates", "update"); add("info", "What's new", "news"); add("info", "About", "about")
         elif k == "view": [add(ic, t, "v:"+ic) for ic, t in (("one", "Single page"), ("scroll", "Scrolling"), ("two", "Two pages"), ("twoscroll", "Two pages, scrolling"))]
         elif k == "insert": add("new", "Blank page", "insblank"); add("insert", "Pages from a file", "insfile"); add("image", "A picture as a page", "insfile")
         elif k == "crop": add("crop", "Crop by dragging a box", "t:crop"); add("reset", "Remove crop", "uncrop")
@@ -1296,29 +1300,53 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
         if not r and self.cfg.get("theme", "blue") != was: pick(was)
         return r
     def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, D edit object, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen. Hold the middle mouse button to move the page. Drag a tab out of its row for a second window, or onto another window to put it there.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
-    # new versions: one updater serves every window
-    up = None
+    # new versions, the way Prime's estimating launcher does it: a banner, a window that asks, a restart, then what's new. One updater serves every window.
+    up = None; later = told = False; opened = 0
     @classmethod
     def start_updates(cls, home):
-        cls.up = u = Updater(home); u.tidy(); u.changed.connect(lambda: [w.newer() for w in cls.ALL]); u.said.connect(lambda t: cls.front().say(t, 7000)); return u
+        cls.up = u = Updater(home); cls.later = cls.told = False; cls.opened = time.monotonic(); u.tidy(); u.changed.connect(lambda: cls.update_ready()); u.said.connect(lambda t: cls.front().say(t, 7000)); return u
+    @classmethod
+    def update_ready(cls):
+        [w.newer() for w in cls.ALL]
+        if not cls.told: cls.told = True; QTimer.singleShot(int(max(0, 5-(time.monotonic()-cls.opened))*1000), lambda: cls.ask_update())
     def newer(self):
-        u = self.up; on = bool(u and u.state == "ready"); first = on and self.b_new.isHidden(); self.b_new.setVisible(on)
-        if first: self.b_new.setToolTip(f"Version {u.o['version']} is ready to install"); self is self.front() and self.say(f"Version {u.o['version']} is ready. Press Update when it suits you.", 8000)
+        u = Window.up; on = bool(u and u.state == "ready" and not Window.later)
+        if on: n = [t for s in u.o["since"] for t in s["notes"]]; self.newsl.setText(f"<b>Version {u.o['version']} is ready.</b> &nbsp;"+(re.split(r"(?<=[.]) ", n[0].replace("*", ""))[0].replace("&", "&amp;").replace("<", "&lt;")+(f" (and {len(n)-1} more)" if len(n) > 1 else "") if n else ""))
+        self.news.setVisible(on)
+    @classmethod
+    def ask_update(cls):
+        """Once each time the program opens. It waits while another window asks something or work is under way."""
+        w = cls.front(); d = w.doc
+        if Window.closing_all or w.isMinimized() or QApplication.activeModalWidget() or QApplication.activePopupWidget() or QApplication.mouseButtons() != Qt.NoButton or w.jobs or quiet() < 1.5 or d and (d.view.editor or d.view.fedit or d.view.drag): QTimer.singleShot(2000, lambda: cls.ask_update()); return
+        w.update_now()
+    closing_all = False
+    def update_later(self): Window.later = True; [w.newer() for w in self.ALL]; self.say("The update waits. It comes up again the next time the program opens, or under Help, Check for updates.", 7000)
     def c_update(self):
-        u = Window.up or self.start_updates(self.home)
-        if u.state != "ready": u.look(True); return
-        o = u.o; text = "\n\n".join(o["notes"][:8]) or "This version has small improvements."
-        if form(self, f"Update to version {o['version']}", [], "Update now", text+"\n\nThe program closes, updates itself and opens again with the files you have open. It asks about unsaved work first.", no="Later", ask=True) is None: return
+        u = Window.up or self.start_updates(self.home); Window.told = True
+        if u.state == "ready": self.update_now()
+        else: Window.told = u.state != ""; u.look(True)
+    def update_now(self):
+        u = Window.up
+        if UpdateWindow(self, __version__, u.o).exec() != QDialog.Accepted:
+            if not Window.later: self.say("The update waits. Press Update now whenever you like.")
+            return
         files = [{"path": d.pdf.path, "page": d.view.cur} for w in self.ALL for d in (w.body.widget(i) for i in range(1, w.body.count())) if d.pdf.path]
-        u.keep(files); self.save_cfg()
-        if not self.c_quit(): u.forget(); return
+        u.keep(files); self.save_cfg(); Window.closing_all = True
+        if not self.c_quit(): Window.closing_all = False; u.forget(); return
         try: u.install()
-        except OSError as e: self.log(e); u.forget(); QMessageBox.warning(None, APP, "The update could not be started. Open the program again and try once more.")
+        except OSError as e: self.log(e); u.forget(); QMessageBox.warning(None, APP, "The update could not be started. Nothing was changed. Open the program again and try once more.")
     def reopen(self):
-        """After an update: the files that were open, on the same pages."""
+        """After an update: the files that were open, on the same pages, and once, what came with it."""
         for p, n in self.up.kept():
             self.open_path(p); d = self.doc
             if d and d.pdf.path and os.path.normcase(d.pdf.path) == os.path.normcase(os.path.abspath(p)): QTimer.singleShot(50, lambda v=d.view, n=n: v.go(n))
-        if self.cfg.get("ver") and self.cfg["ver"] != __version__: self.say(f"The program was updated to version {__version__}.")
-        if self.cfg.get("ver") != __version__: self.cfg["ver"] = __version__; self.save_cfg()
+        was = self.cfg.get("ver") or ("" if self.fresh else "old")
+        if was != __version__: self.cfg["ver"] = __version__; self.save_cfg(); was and QTimer.singleShot(900, lambda: self.after_update(was))
+    def after_update(self, was):
+        if QApplication.activeModalWidget(): QTimer.singleShot(1500, lambda: self.after_update(was)); return
+        s = history(was if was != "old" else None); s and WhatsNew(self, f"Updated to {__version__}", f"What\u2019s new in the {len(s)} versions since {was}." if len(s) > 1 else "Here\u2019s what\u2019s new.", s).exec()
+    def show_new(self, ready=False):
+        if ready and self.up and self.up.state == "ready": o = self.up.o; WhatsNew(self, f"What\u2019s new in {o['version']}", "Ready to install. Update now puts it in.", o["since"]).exec()
+        else: WhatsNew(self, f"What\u2019s new in {__version__}", "Installed on this PC.", history()).exec()
+    def c_news(self): self.show_new()
     def c_about(self): tell(self, "About", f"<img src='{ROOT}/logo.png' width=300>\n\n{APP}\nVersion {__version__}\n\nWritten in Python. Your files stay on this PC.\n\nIt uses PyMuPDF and MuPDF (AGPL 3), Tesseract, Qt and PySide6 (LGPL 3), pyHanko, the SCOWL word list, fonts from Google Fonts (OFL and Apache) and other open source parts. Their licenses, and this program's own source code, are in the folder where the program is installed.")

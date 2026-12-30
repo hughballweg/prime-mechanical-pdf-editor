@@ -1,28 +1,46 @@
-"""New versions: notice one, fetch it quietly, check it, and hand over to its installer."""
-import hashlib, json, os, re, subprocess, threading, urllib.error, urllib.request, zipfile
+"""New versions: notice one, fetch it quietly, check it, and hand over to the small window that puts it in (src/updater.c)."""
+import hashlib, json, os, re, shutil, subprocess, sys, threading, urllib.error, urllib.request, zipfile
 from PySide6.QtCore import QObject, Signal
 from . import __version__
 from .engine import write_file
 
 REPO = "hughballweg/prime-mechanical-pdf-editor"
-API, FROM = f"https://api.github.com/repos/{REPO}/releases/latest", f"https://github.com/{REPO}/releases/download/"
+API, FROM = f"https://api.github.com/repos/{REPO}/releases?per_page=40", f"https://github.com/{REPO}/releases/download/"
 SETUP = "Prime Mechanical PDF Editor Setup.exe"
+APPDIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def number(v): m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", v or ""); return tuple(map(int, m.groups())) if m else None
-def notes(body): return [re.sub(r"[*`]", "", l[2:]).strip() for l in (body or "").splitlines() if l.startswith("- ")]
+def notes(body): return [l[2:].strip() for l in (body or "").splitlines() if l.startswith("- ")]
 def ask(url, start=0): return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "PDF-Editor", "Accept": "application/vnd.github+json" if url == API else "application/octet-stream", **({"Range": f"bytes={start}-"} if start else {})}), timeout=20)
 
 
+def history(after=None, path=None):
+    """What came with each version after one, newest first, from the notes that ship with the program: [{"release", "notes"}]. No version: only this one's."""
+    try:
+        with open(path or next(p for p in (os.path.join(APPDIR, "CHANGES.md"), os.path.join(os.path.dirname(APPDIR), "CHANGES.md")) if os.path.exists(p)), encoding="utf-8") as f: parts = re.split(r"^## ", f.read(), flags=re.M)[1:]
+    except (OSError, StopIteration): return []
+    now = number(__version__); low = number(after); out = [{"release": p.split("\n", 1)[0].strip(), "notes": notes(p)} for p in parts]
+    return [o for o in out if o["notes"] and (n := number(o["release"])) and (low < n <= now if low else n == now)]
+
+
 def latest():
-    """The newest version, or None when this one is the newest: {"version", "notes", "url", "size", "sha"}"""
-    with ask(API) as r: o = json.loads(r.read(4 << 20))
-    n = number(o.get("tag_name"))
-    if not n or n <= number(__version__) or o.get("draft") or o.get("prerelease"): return None
-    for a in o.get("assets", []):
-        d = a.get("digest") or ""
-        if a["name"].endswith(".Setup.zip") and a["browser_download_url"].startswith(FROM) and re.fullmatch(r"sha256:[0-9a-f]{64}", d) and a.get("state", "uploaded") == "uploaded": return {"version": "%d.%d.%d" % n, "notes": notes(o.get("body")), "url": a["browser_download_url"], "size": a["size"], "sha": d[7:]}
+    """The newest version, or None when this one is the newest: {"version", "since", "url", "size", "sha"}. since: the notes of every version this PC missed."""
+    with ask(API) as r: L = json.loads(r.read(8 << 20))
+    L = sorted(((n, o) for o in L if (n := number(o.get("tag_name"))) and n > number(__version__) and not o.get("draft") and not o.get("prerelease")), key=lambda x: x[0], reverse=True)
+    for n, o in L[:1]:
+        for a in o.get("assets", []):
+            d = a.get("digest") or ""
+            if a["name"].endswith(".Setup.zip") and a["browser_download_url"].startswith(FROM) and re.fullmatch(r"sha256:[0-9a-f]{64}", d) and a.get("state", "uploaded") == "uploaded": return {"version": "%d.%d.%d" % n, "since": [{"release": "%d.%d.%d" % m, "notes": notes(p.get("body"))} for m, p in L if notes(p.get("body"))], "url": a["browser_download_url"], "size": a["size"], "sha": d[7:]}
     return None
+
+
+def quiet():
+    """Seconds since the mouse or keyboard was last used."""
+    if sys.platform != "win32": return 99
+    import ctypes
+    class Last(ctypes.Structure): _fields_ = [("size", ctypes.c_uint), ("time", ctypes.c_uint)]
+    o = Last(8, 0); ctypes.windll.user32.GetLastInputInfo(ctypes.byref(o)); return ((ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF)-o.time & 0xFFFFFFFF)/1000
 
 
 def digest(path):
@@ -36,7 +54,9 @@ def fetch(o, folder, step=lambda f: None):
     """Download a version, going on from where an earlier try stopped, and check it is exactly what was published. -> the installer's path"""
     os.makedirs(folder, exist_ok=True); z = os.path.join(folder, o["version"]+".zip"); part = z+".part"
     for f in os.listdir(folder):  # leftovers of other versions
-        if not f.startswith(o["version"]+".zip"): os.unlink(os.path.join(folder, f))
+        if not f.startswith(o["version"]+".zip"):
+            try: os.unlink(os.path.join(folder, f))
+            except OSError: pass
     if not (os.path.exists(z) and digest(z) == o["sha"]):
         have = os.path.getsize(part) if os.path.exists(part) else 0
         if have >= o["size"]: os.unlink(part); have = 0
@@ -62,13 +82,13 @@ class Updater(QObject):
     def look(self, tell=False):
         """tell: the person asked, so always answer."""
         if self.state == "ready": self.changed.emit(); return
-        if self.state: tell and self.said.emit("Looking for a new version." if self.state == "looking" else f"Version {self.o['version']} is downloading, {self.part:.0%} done. A button will show when it is ready."); return
+        if self.state: tell and self.said.emit("Looking for a new version." if self.state == "looking" else f"Version {self.o['version']} is downloading, {self.part:.0%} done. It says so here when it is ready."); return
         self.state = "looking"; threading.Thread(target=self._go, args=(tell,), daemon=True).start()
     def _go(self, tell):
         try:
             self.o = latest()
             if not self.o: self.state = ""; tell and self.said.emit(f"You have the newest version, {__version__}."); return
-            self.state, self.part = "loading", 0; tell and self.said.emit(f"Version {self.o['version']} is downloading. You can keep working, and a button will show when it is ready.")
+            self.state, self.part = "loading", 0; tell and self.said.emit(f"Version {self.o['version']} is downloading. You can keep working. It says so here when it is ready.")
             def step(f): self.part = f
             self.exe = fetch(self.o, self.dir, step); self.state = "ready"; self.changed.emit()
         except Exception as e:
@@ -84,7 +104,10 @@ class Updater(QObject):
             with open(os.path.join(self.home, "reopen.json"), encoding="utf-8") as f: o = json.load(f)
         except (OSError, ValueError): o = []
         self.forget(); return [(q["path"], int(q["page"])) for q in o if os.path.exists(q["path"])]
-    def install(self): subprocess.Popen([self.exe, "/UPDATE"], cwd=self.dir, close_fds=True)
+    def install(self):
+        """Start the progress window, from a copy outside the program's folder. It waits for this program to close."""
+        for f in ("updater.exe", *(f"fonts/Barlow-{w}.ttf" for w in ("Regular", "Medium", "SemiBold", "Bold"))): shutil.copyfile(os.path.join(APPDIR, f), os.path.join(self.dir, os.path.basename(f)))
+        subprocess.Popen([os.path.join(self.dir, "updater.exe"), self.exe, str(os.getpid()), os.path.dirname(APPDIR), self.o["version"]], cwd=self.dir, close_fds=True)
     def tidy(self):
         """After an update its installer is no longer needed."""
         try:

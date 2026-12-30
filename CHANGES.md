@@ -2,8 +2,9 @@
 
 ## 1.6.0
 
-- The program updates itself. It looks for a new version when it starts, downloads it while you work, and shows an Update button. Press it to see what's new and install it. The program opens again with your files.
-- "Check for updates" in the Help menu looks right away. Automatic updates can be turned off in Settings.
+- The program updates itself. It looks for a new version when it opens and downloads it while you work. Then a banner and a window say what's new, with "Not now" and "Quit and restart".
+- After "Quit and restart", a small window shows how far the update is. Then the program opens again with your files, on the same pages.
+- "Check for updates" and "What's new" are in the Help menu. Automatic updates can be turned off in Settings.
 
 ## 1.5.0
 

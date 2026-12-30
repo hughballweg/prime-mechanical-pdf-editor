@@ -63,8 +63,15 @@ jobs:
           $d = $env:PM_INSTALLED; $was = (Get-Item "$d\app\main.py").CreationTimeUtc; $env:NO_PROXY = "127.0.0.1"
           $s = Start-Process python -ArgumentList 't_realupdate.py serve "got/Installer/Prime Mechanical PDF Editor Setup.exe"' -PassThru -WindowStyle Hidden; Start-Sleep 5
           $p = Start-Process "$d\python\pythonw.exe" -ArgumentList "t_realupdate.py drive" -PassThru
-          if (!$p.WaitForExit(90000)) { throw "the program did not close for the update" }
-          $r = $null; foreach ($i in 1..90) { Start-Sleep 2; $r = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowTitle -like "*q.pdf*" }; if ($r) { break } }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $n = 0; $r = $null; $saw = $false; $t = Get-Date
+          while (((Get-Date) - $t).TotalSeconds -lt 270) {
+            Start-Sleep -Milliseconds 1500; if (!$p.HasExited -and ((Get-Date) - $t).TotalSeconds -gt 90) { throw "the program did not close for the update" }
+            $w = Get-Process updater -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "Updating*" }; if ($w) { $saw = $true }
+            if ($n -lt 40) { try { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("\tmp\s_upd_{0:d2}.png" -f $n); $n++ } catch { "$_" } }
+            $r = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowTitle -like "*q.pdf*" }; if ($p.HasExited -and $r) { break }
+          }
+          $l = Get-ChildItem "$env:APPDATA\Prime Mechanical PDF Editor\update\updater.exe.log" -ErrorAction SilentlyContinue; if ($l) { "::notice title=progress::$(Get-Content $l) in $([int]((Get-Date) - $t).TotalSeconds) s" }
+          if (!$saw) { throw "the progress window did not show" }
           Stop-Process $s; if (!$r) { throw "the program did not open again with its file" }
           if ((Get-Item "$d\app\main.py").CreationTimeUtc -le $was) { throw "nothing was installed" }
           "::notice title=update::Updated and open again: $($r.MainWindowTitle)"; $r | Stop-Process
