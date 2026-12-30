@@ -1,5 +1,11 @@
 # What's new
 
+## 1.11.1
+
+- Fixed: filled in form fields came out blank when you inserted pages from another PDF. They now come along with what you typed, and you can still change them.
+- Fixed: the same could happen when you duplicated, extracted or rearranged pages with form fields.
+- If you insert a file that is open here with changes you haven't saved, those changes come along too.
+
 ## 1.11.0
 
 - Add text now makes a text box. Click it to move it, drag a handle to resize it, and click it again to change the words. Resizing never stretches the words.

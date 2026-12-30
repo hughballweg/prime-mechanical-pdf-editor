@@ -13,12 +13,12 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 ManifestDPIAware true
 BrandingText " "
-VIProductVersion "1.11.0.0"
+VIProductVersion "1.11.1.0"
 VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "FileDescription" "${NAME} setup"
 VIAddVersionKey "CompanyName" "Prime Mechanical"
 VIAddVersionKey "LegalCopyright" "Prime Mechanical"
-VIAddVersionKey "FileVersion" "1.11.0"
+VIAddVersionKey "FileVersion" "1.11.1"
 !define MUI_ICON "prime.ico"
 !define MUI_UNICON "prime.ico"
 !define MUI_HEADERIMAGE
@@ -79,7 +79,7 @@ Section
   WriteRegStr HKCU "Software\PrimeMechanical\PDFEditor\Capabilities\FileAssociations" ".pdf" "PrimeMechanical.pdf"
   WriteRegStr HKCU "Software\RegisteredApplications" "${NAME}" "Software\PrimeMechanical\PDFEditor\Capabilities"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${NAME}"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.11.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.11.1"
   WriteRegStr HKCU "${KEY}" "Publisher" "Prime Mechanical"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"

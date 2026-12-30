@@ -1,7 +1,7 @@
 """One open PDF: reading it, changing it, undoing and saving. All page changes happen here."""
 import contextlib, datetime, json, math, os, re, sys, tempfile, uuid
 import fitz
-from . import fonts, geom as G, objects
+from . import fonts, forms, geom as G, objects
 
 fitz.TOOLS.mupdf_display_errors(False)
 SUBTYPE = {"pen": "Ink", "line": "Line", "arrow": "Line", "length": "Line", "polyline": "PolyLine", "arc": "PolyLine", "angle": "PolyLine", "duct": "PolyLine", "perimeter": "PolyLine", "polygon": "Polygon", "polycloud": "Polygon", "area": "Polygon", "rect": "Square", "cloud": "Square", "ellipse": "Circle", "text": "FreeText", "callout": "FreeText", "note": "Text", "highlight": "Highlight", "underline": "Underline", "strike": "StrikeOut", "squiggly": "Squiggly", "redact": "Square"}
@@ -36,6 +36,7 @@ class Locked(Exception):
 
 
 class Pdf:
+    mended = False
     def __init__(self, data=None, path=None, password=None, name=None):
         if data is None:
             with open(path, "rb") as f: data = f.read()
@@ -57,7 +58,9 @@ class Pdf:
     @contextlib.contextmanager
     def change(self, what="Change"):
         before = self.snap or self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE); scales = json.dumps(self.scales)
-        try: yield
+        try:
+            yield
+            if not self.mended: self.mended = True; self.doc.xref_get_key(self.doc.pdf_catalog(), "AcroForm")[0] == "null" and forms.mend(self.doc)   # files saved before 1.11.1 could have lost their list of fields
         except Exception:
             self._load(before, scales); self._done(); raise
         self.snap = self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE); self.doc = fitz.open(stream=self.snap, filetype="pdf")  # a fresh copy, so nothing old is remembered
@@ -113,7 +116,7 @@ class Pdf:
 
     def _pages(self, order):
         """Keep/reorder pages by old index; scales follow."""
-        old = self.scales; self.doc.select(order); self.scales = {i: old[n] for i, n in enumerate(order) if n in old}
+        old = self.scales; forms.select(self.doc, order); self.scales = {i: old[n] for i, n in enumerate(order) if n in old}
 
     def delete_pages(self, ns):
         with self.change("Delete pages"): self._pages([i for i in range(len(self)) if i not in set(ns)])
@@ -133,20 +136,20 @@ class Pdf:
     def insert_pdf(self, other, at, frm=0, to=-1):
         with self.change("Insert pages"):
             n = len(other.doc if isinstance(other, Pdf) else other); to = n-1 if to < 0 else to; self._shift(at, to-frm+1)
-            src = other.doc if isinstance(other, Pdf) else other; self.doc.insert_pdf(src, from_page=frm, to_page=to, start_at=at if at < len(self) else -1, widgets=True)
+            src = other.doc if isinstance(other, Pdf) else other; forms.join(self.doc, src, frm, to, at if at < len(self) else -1)
             self.scales.update({at+i-frm: v for i, v in (other.scales if isinstance(other, Pdf) else page_scales(src)).items() if frm <= i <= to})
     def duplicate(self, ns):
         with self.change("Duplicate pages"):
             src = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf")
             for k, n in enumerate(sorted(ns)):
-                sc = self.scales.get(n+k); self._shift(n+k+1, 1); at = n+k+1; self.doc.insert_pdf(src, from_page=n, to_page=n, start_at=at if at < len(self) else -1, widgets=False)
+                sc = self.scales.get(n+k); self._shift(n+k+1, 1); at = n+k+1; forms.join(self.doc, src, n, n, at if at < len(self) else -1)
                 if sc: self.scales[at] = sc
     def replace(self, n, other, frm):
         with self.change("Replace page"):
-            self.doc.insert_pdf(other, from_page=frm, to_page=frm, start_at=n); self.doc.delete_page(n+1)
+            forms.join(self.doc, other, frm, frm, n); self.doc.delete_page(n+1); forms.mend(self.doc, True)
     def extract(self, ns, marks="keep", turn=0):
         """The pages as a new file. marks: keep, flat (part of the page) or out."""
-        d = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf"); d.select(list(ns)); sc = {i: self.scales[n] for i, n in enumerate(ns) if n in self.scales}; d.xref_set_key(d.pdf_catalog(), "PMScales", pdfstr(json.dumps(sc)) if sc else "null")
+        d = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf"); forms.select(d, list(ns)); sc = {i: self.scales[n] for i, n in enumerate(ns) if n in self.scales}; d.xref_set_key(d.pdf_catalog(), "PMScales", pdfstr(json.dumps(sc)) if sc else "null")
         if marks == "flat": d.bake(annots=True, widgets=False)
         elif marks == "out":
             for i in range(len(d)):
@@ -161,7 +164,7 @@ class Pdf:
         with self.change("Replace page" if len(ns) == 1 else "Replace pages"):
             toc = self.doc.get_toc(); sc = page_scales(other)
             for n, m in zip(ns, ms):
-                old = [a for a in self.marks(n) if a["type"] not in ("other", "picture")] if keep else []; self.doc.insert_pdf(other, from_page=m, to_page=m, start_at=n, widgets=True); self.doc.delete_page(n+1)
+                old = [a for a in self.marks(n) if a["type"] not in ("other", "picture")] if keep else []; forms.join(self.doc, other, m, m, n); self.doc.delete_page(n+1); forms.mend(self.doc, True)
                 if turn: p = self.doc[n]; p.set_rotation((p.rotation+turn) % 360)
                 if m in sc: self.scales[n] = sc[m]
                 for a in old: self._write_mark(n, a)

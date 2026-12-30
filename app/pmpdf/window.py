@@ -4,7 +4,7 @@ import fitz
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QEvent, QItemSelectionModel, QEventLoop, QMimeData, QPoint, QPointF, QProcess, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPainter, QPen, QPixmap, QShortcut, QTransform
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QStyle, QTabBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
-from . import fonts, geom as G, theme, __version__
+from . import fonts, forms, geom as G, theme, __version__
 from .canvas import UNIT, View
 from .dialogs import COLORS, Authorities, SignBox, Swatch, form, paper, sure, tell
 from .engine import NAMES, Locked, Pdf, page_scales, style_of, write_file
@@ -1044,13 +1044,14 @@ class Window(QMainWindow):
         if fs: self.to_pdfs(fs, self.insert_all)
     def insert_all(self, L):
         out = fitz.open(); names = []; sc = {}
-        for f, data in L: s = fitz.open(stream=data, filetype="pdf"); sc.update({k+len(out): v for k, v in page_scales(s).items()}); names += [(os.path.basename(f), k) for k in range(len(s))]; out.insert_pdf(s, widgets=True)
+        for f, data in L: s = fitz.open(stream=data, filetype="pdf"); sc.update({k+len(out): v for k, v in page_scales(s).items()}); names += [(os.path.basename(f), k) for k in range(len(s))]; forms.join(out, s)
         r = run_box(InsertBox(self, Source(out, names=names), ranges, self.view.cur, len(self.pdf)))
         if not r: return
         q = Pdf(data=out.tobytes()); q.scales = sc; self.pdf.insert_pdf(fitz.open(stream=q.extract(r["ns"], r["c"], r["t"]), filetype="pdf"), r["at"]); self.view.go(r["at"]); self.say(f"{len(r['ns'])} page{'s' if len(r['ns']) > 1 else ''} inserted.")
     def open_pdfs(self):
         """Every open PDF, in every window, in the order of the tabs."""
-        return [w.body.widget(i).pdf for w in self.ALL for i in range(1, w.body.count())]
+        D = [w.body.widget(i) for w in self.ALL for i in range(1, w.body.count())]; [(d.view.finish_edit(), d.view.close_field()) for d in D]   # what is still being typed counts too
+        return [d.pdf for d in D]
     def c_insopen(self):
         L = [p for p in self.open_pdfs() if p is not self.pdf]
         if not L: self.say("Open the other PDF first. Then come back to this tab and choose its pages.", 7000); return
@@ -1368,6 +1369,9 @@ class Window(QMainWindow):
         self.add_doc(Pdf(data=self.pic_pdf(png(im)), name="Clipboard.pdf")).pdf.dirty = True; self.sync()
     def pic_pdf(self, data, kind=None):
         i = fitz.open(stream=data, filetype=kind or "png"); out = fitz.open("pdf", i.convert_to_pdf()); return out.tobytes(garbage=3, deflate=True)
+    def open_as(self, f):
+        """This file as it is on screen, when it is open here with changes that are only there."""
+        same = lambda a: a and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(f)); return next((p for p in self.open_pdfs() if same(p.path) and p.dirty), None)
     def to_pdfs(self, fs, done):
         """Turn any mix of files into PDFs. Office files need Word, Excel or PowerPoint on this PC."""
         got = {}
@@ -1380,6 +1384,8 @@ class Window(QMainWindow):
             if f in off: continue
             e = os.path.splitext(f)[1].lower()
             if e == ".pdf":
+                p = self.open_as(f)
+                if p: got[f] = p.extract(range(len(p))); self.say(f"{p.name} has changes that aren't saved yet. They come along.", 7000); continue
                 d = fitz.open(f)
                 if d.needs_pass: raise Locked()
                 got[f] = open(f, "rb").read()
@@ -1416,7 +1422,7 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
         def done(L):
             shutil.rmtree(tmp, ignore_errors=True)
             out = fitz.open(); toc = []
-            for f, data in L: s = fitz.open(stream=data, filetype="pdf"); toc.append([1, os.path.splitext(os.path.basename(f))[0], len(out)+1]); toc += [[x[0]+1, x[1], x[2]+len(out)] for x in s.get_toc() if x[2] > 0]; out.insert_pdf(s, widgets=True)
+            for f, data in L: s = fitz.open(stream=data, filetype="pdf"); toc.append([1, os.path.splitext(os.path.basename(f))[0], len(out)+1]); toc += [[x[0]+1, x[1], x[2]+len(out)] for x in s.get_toc() if x[2] > 0]; forms.join(out, s)
             out.set_toc(toc); q = Pdf(data=out.tobytes(garbage=3, deflate=True), name="Combined.pdf"); q.dirty = True; self.add_doc(q); self.sync(); self.say(f"Combined {len(L)} files. Save to keep the result.")
         self.to_pdfs(b.files(), done)
     def c_sample(self):
