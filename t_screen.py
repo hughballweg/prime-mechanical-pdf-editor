@@ -10,7 +10,8 @@ class Screen:
 F.screen_of = lambda d: Screen(area[0]); area = [None]; seen = {}; bad = []; now = ['']
 def look(d):
     a = area[0]; r = d.geometry(); name = f'{now[0]}: {d.windowTitle()}'; seen[name] = r
-    if not a.contains(r.adjusted(0, 0, 0, 30)): bad.append((name, r, a, 'off the screen'))
+    f = d.frameGeometry()
+    if not a.contains(f if f.height() > r.height() else r.adjusted(0, 0, 0, 30)): bad.append((name, r, a, 'off the screen'))
     for b in d.findChildren(QAbstractButton):
         if b.isVisible() and (isinstance(b.parentWidget(), QDialogButtonBox) or b.objectName() in ('primary', 'ugo', 'unot')):
             q = QRect(b.mapTo(d, QPoint(0, 0)), b.size())
@@ -32,7 +33,7 @@ for nm, r in (('1366 x 768 on the right', QRect(1920, 0, 1366, 728)), ('small, o
         now[0] = k
         try: fake(f())
         except TypeError as e: print('skip', k, e)
-    [print('  ', *b) for b in bad]; ok(f'every popup fits: {nm}', not bad and len(seen) >= 27, len(seen))
+    [print('  ', *b) for b in bad]; ok(f'every popup fits: {nm}', not bad and len(seen) >= 27, (len(seen), bad[:3]))
 if os.environ.get('SEEN'): [print(k, v.size().toTuple()) for k, v in seen.items()]
 I = F.inside; A = QRect(1920, 0, 1366, 728)
 ok('a window larger than its screen shrinks to it', I(QRect(1930, 5, 1360, 860), A) == QRect(1930, 0, 1360, 728)); ok('a window that fits is left alone', I(QRect(2000, 40, 1100, 600), A) == QRect(2000, 40, 1100, 600)); ok('a top bar above the screen comes back', I(QRect(2000, -80, 1100, 600), A).y() == 0); ok('a window almost below the screen comes back', I(QRect(2000, 900, 1100, 600), A).y() == 668); ok('a snapped window keeps its place', I(QRect(1913, 0, 697, 735), A, 10) == QRect(1913, 0, 697, 735))
