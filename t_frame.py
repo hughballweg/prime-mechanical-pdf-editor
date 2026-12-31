@@ -39,6 +39,10 @@ def work():
         click(*bar(),2); ok('double-click fills',U.IsZoomed(H)!=0 and near(client(),wk,1)); click(*bar(),2); ok('double-click back',near(rect(),z),(rect(),z))
         a,b=spots(); drag(a,b); ok('a page dragged in the sidebar with the mouse',[moves[i:i+2] for i in range(0,len(moves),2)]==[[[0],2]] and first()!=was,(moves,a,b)); grab('dragged')
         x,y=bar(); drag((x,y),(x,al[1])); ok('drag to the top fills',U.IsZoomed(H)!=0,rect()); U.ShowWindow(H,9); nap(.6)
+        for _ in range(20):   # the shortcut goes to the window in front, which takes a moment after the restore
+            if U.GetForegroundWindow()==H: break
+            U.SetForegroundWindow(H); nap(.2)
+        print('in front',U.GetForegroundWindow()==H,flush=True)
         keys(0x5B,0x25); r=rect(); grab('snapped'); print('snap left',r,flush=True); ok('snap to the side',r[0]<=al[0]+1 and r[3]>=wk[3]-12 and r[2]-r[0]<=max((wk[2]-wk[0])/2+20,1130),r); keys(0x1B); U.ShowWindow(H,9); nap(.6)
         U.SetWindowPos(H,None,wk[0]+60,wk[1]+40,1150,640,4); nap(.8); s=rect(); x,y=top_button(); drag((x,y),(x+70,y+50)); m=rect(); ok('a button in the top bar moves the window too',near(m,[s[0]+70,s[1]+50,s[2]+70,s[3]+50],14) and w.tabs['Pages'].isChecked()==kept[0],(s,m))
         U.SetWindowPos(H,None,wk[0]+40,wk[1]+30,1150,wk[3]-wk[1]+300,4); nap(.5); x,y=bar(); drag((x,y),(x+30,y+20)); nap(1); m=rect(); ok('a window taller than the screen shrinks to it',m[3]-m[1]<=wk[3]-wk[1]+12 and m[3]<=wk[3]+12 and m[1]>=wk[1]-12,(m,wk)); grab('fitted')
