@@ -34,25 +34,25 @@ class ManyBox(QDialog):
     # ---- the files
     def pick_folder(self): d = QFileDialog.getExistingDirectory(self, "Choose a folder", self.start); d and self.use_folder(d)
     def use_folder(self, d):
-        d = os.path.normpath(d); self.root = self.start = d
+        d = os.path.abspath(d); self.root = self.start = d
         if not self.own_out: self.out = os.path.join(d, "Finished")
         self.list.clear(); self.add(batch.collect(d, self.sub.isChecked(), [self.out]))
     def pick_files(self): self.add(QFileDialog.getOpenFileNames(self, "Add files", self.start, "PDFs and pictures (*"+" *".join(batch.KINDS)+")")[0])
     def add(self, fs):
         have = {os.path.normcase(f) for f in self.files(True)}; self.list.blockSignals(True)
         for f in fs:
-            f = os.path.normpath(f)
+            f = os.path.abspath(f)
             if os.path.normcase(f) in have: continue
             have.add(os.path.normcase(f)); d = os.path.dirname(f); rel = os.path.relpath(d, self.root) if self.root and os.path.splitdrive(d)[0].lower() == os.path.splitdrive(self.root)[0].lower() else d; it = QTreeWidgetItem([os.path.basename(f), "" if rel == "." else d if rel.startswith("..") else rel]); it.setData(0, Qt.UserRole, f); it.setToolTip(0, f); it.setFlags((it.flags() | Qt.ItemIsUserCheckable) & ~Qt.ItemIsDropEnabled); it.setCheckState(0, Qt.Checked); self.list.addTopLevelItem(it)
         self.list.blockSignals(False)
-        if fs and not self.out: self.start = os.path.dirname(os.path.normpath(fs[0])); self.out = os.path.join(self.start, "Finished")
+        if fs and not self.out: self.start = os.path.dirname(os.path.abspath(fs[0])); self.out = os.path.join(self.start, "Finished")
         if self.list.topLevelItemCount() and not self.list.currentItem(): self.list.setCurrentItem(self.list.topLevelItem(0))
         self.refresh()
     def drop(self): [self.list.takeTopLevelItem(self.list.indexOfTopLevelItem(i)) for i in self.list.selectedItems()]; self.refresh()
     def files(self, every=False): L = [self.list.topLevelItem(i) for i in range(self.list.topLevelItemCount())]; return [i.data(0, Qt.UserRole) for i in L if every or i.checkState(0) == Qt.Checked]
     def pick_out(self):
         d = QFileDialog.getExistingDirectory(self, "Where should the finished files go?", self.start)
-        if d: self.out = os.path.normpath(d); self.own_out = True; self.refresh()
+        if d: self.out = os.path.abspath(d); self.own_out = True; self.refresh()
     # ---- the choices
     def job(self):
         j = {"files": self.files(), "root": self.root, "out": self.out, "ocr": self.ocr.isChecked(), "author": self.author}
