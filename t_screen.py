@@ -42,7 +42,7 @@ fr = w.win; went = []; fr.carry = lambda: went.append(1)
 def pull(b):
     went.clear(); c = b.rect().center(); QTest.mousePress(b, Qt.LeftButton, Qt.NoModifier, c)
     for i in range(1, 6): p = c+QPoint(9*i, 3*i); QApplication.sendEvent(b, QMouseEvent(QEvent.MouseMove, QPointF(p), QPointF(b.mapToGlobal(p)), Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
-    n = len(went); QTest.mouseRelease(b, Qt.LeftButton, Qt.NoModifier, QPoint(-5, -5)); return n
+    n = len(went); QTest.mouseRelease(b, Qt.LeftButton, Qt.NoModifier, c); return n
 tab = w.tabs['Draw']; ok('dragging a button in the top bar moves the window', pull(tab) == 1 and not tab.isDown() and not tab.isChecked()); QTest.mouseClick(tab, Qt.LeftButton); ok('a plain click still works', tab.isChecked() and not went or len(went) == 1)
 went.clear(); c = w.bar.tabRect(0).center(); QTest.mousePress(w.bar, Qt.LeftButton, Qt.NoModifier, c); p = c+QPoint(40, 20); QApplication.sendEvent(w.bar, QMouseEvent(QEvent.MouseMove, QPointF(p), QPointF(w.bar.mapToGlobal(p)), Qt.NoButton, Qt.LeftButton, Qt.NoModifier)); QTest.mouseRelease(w.bar, Qt.LeftButton, Qt.NoModifier, p); ok('the Start tab moves the window', went == [1]); w.bar.setCurrentIndex(1); wait(50)
 pt = lambda b: b.mapTo(w, b.rect().center()); w.sync(); ok('a button that is off counts as empty bar', not w.b_redo.isEnabled() and fr.moves(pt(w.b_redo))); ok('a working button does not', not fr.moves(pt(w.b_find))); ok('empty bar moves', fr.moves(QPoint(w.docs.mapTo(w, QPoint(w.docs.width()-30, 10)))))

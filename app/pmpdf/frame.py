@@ -2,7 +2,7 @@
 Windows still does the moving, resizing, snapping and shadow: it is only told which part of the window is what."""
 import sys
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QApplication
 from .fit import inside
 from .theme import C
@@ -44,7 +44,7 @@ class Carry(QObject):
         if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton: self.at = (o, e.globalPosition().toPoint())
         elif t == QEvent.MouseButtonRelease: self.at = None
         elif t == QEvent.MouseMove and self.at and self.at[0] is o and e.buttons() & Qt.LeftButton and (e.globalPosition().toPoint()-self.at[1]).manhattanLength() > QApplication.startDragDistance():
-            self.at = None; isinstance(o, QAbstractButton) and o.setDown(False); self.frame.carry(); return True
+            self.at = None; far = QPointF(-9999, -9999); QApplication.sendEvent(o, QMouseEvent(QEvent.MouseButtonRelease, far, far, Qt.LeftButton, Qt.NoButton, Qt.NoModifier)); self.frame.carry(); return True   # let go of the button first, so it isn't clicked when the move ends
         return False
 
 
