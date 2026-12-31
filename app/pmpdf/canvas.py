@@ -206,6 +206,9 @@ class View(QAbstractScrollArea):
         if dr and dr.get("page") == n and dr.get("mark"): art(dr["mark"])
         if dr and dr.get("page") == n and dr.get("band"): q.setPen(QPen(SEL, 1.3, Qt.DashLine)); q.setBrush(theme.clear(26)); q.drawRect(self.to_view(n, dr["band"])); q.setBrush(Qt.NoBrush)
         if self.tool in CAD or self.tool in ("perimeter", "area"): self.cad_paint(q, n, r, s, art)
+        if self.tool == "symbol" and self.viewport().underMouse():
+            h = self.at(self.mouse)
+            if h and h[0] == n: art(self.app.symbol_at(n, *h[1:]), .6)
         if self.pts and self.pts_page == n:
             h = self.at(self.mouse, n); P = self.pts+([] if self.tool == "count" else [self.aim(n, h[1:], self.pts[-1])] if self.tool in ("perimeter", "area") else [self.snap(self.pts[-1], h[1:])]); a = self.new({"type": self.tool, "pts": P}, n)
             if self.tool in ("polygon", "polycloud", "area") and len(P) < 3: a["type"] = "polyline"
@@ -512,7 +515,7 @@ class View(QAbstractScrollArea):
             if u: self.drag = {"what": "words", "page": n, "unit": u, "from": (x, y), "at": p}
             return
         if t == "note": self.asked.emit("note", (n, x, y)); return
-        if t in ("stamp", "ink", "picture", "date"): self.asked.emit("place", (n, x, y)); return
+        if t in ("stamp", "ink", "picture", "date", "symbol"): self.asked.emit("place", (n, x, y)); return
         if t in CAD:
             if self.cp and n != self.cp_page: return
             self.cdown = p; self.cad_point(n, x, y); return
@@ -575,7 +578,7 @@ class View(QAbstractScrollArea):
         p = e.position(); self.mouse = p; d = self.drag
         if not d:
             if self.cp: self.edge(p); self.viewport().update()
-            elif self.pts or self.tool in CAD or self.tool in ("perimeter", "area"): self.viewport().update()
+            elif self.pts or self.tool in CAD or self.tool in ("perimeter", "area", "symbol"): self.viewport().update()
             elif self.tool == "edit":
                 h = self.at(p); u = self.unit_at(h) if h else None; new = (h[0], u) if u else None
                 if (new and new[1]) is not (self.hover and self.hover[1]): self.hover = new; self.viewport().update()
@@ -787,7 +790,7 @@ class View(QAbstractScrollArea):
             elif a and a["type"] == "notes":
                 y = G.app(G.inv(G.frame(a)[0]), h[1:])[1]; P = G.notes_plan(a)[0]; self.edit_notes(h[0], a, min(P, key=lambda p: 0 if p[2] <= y <= p[2]+p[4] else min(abs(y-p[2]), abs(y-p[2]-p[4])))[0])
             elif a and a["type"] in ("scalebox", "scalearea"): self.asked.emit("rescale", (h[0], a))
-            elif a: self.asked.emit("size" if a.get("cad") and a["type"] != "angle" or a["type"] == "length" else "comment", (h[0], a))
+            elif a: self.asked.emit("size" if a["type"] == "symbol" or a.get("cad") and a["type"] != "angle" or a["type"] == "length" else "comment", (h[0], a))
             else:
                 w = self.word_at(h)
                 if w is not None: self.textsel = [(h[0], w)]; self.viewport().update()
@@ -810,6 +813,7 @@ class View(QAbstractScrollArea):
     def keyPressEvent(self, e):
         k = e.key(); v = self.verticalScrollBar(); step = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}.get(k)
         if self.tool in CAD and self.cad_key(e): return
+        if self.tool == "symbol" and k in (Qt.Key_R, Qt.Key_Space): self.app.turn_symbol(); self.viewport().update(); return
         if k == Qt.Key_Escape:
             if self.pts: self.pts = []
             elif self.drag: self.drag = None

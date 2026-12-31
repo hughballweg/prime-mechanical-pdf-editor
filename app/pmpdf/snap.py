@@ -78,6 +78,7 @@ def of_mark(a):
     if t in ("polygon", "area"): return loop(P), []
     if t == "duct" and len(P) > 1: return loop(G.beside(P, a["gap"]/2)+G.beside(P, -a["gap"]/2)[::-1])+list(zip(P, P[1:])), []
     if t == "arc": A = G.arc_pts(P); c = G.circle(P); return [(A[0], A[len(A)//2]), (A[len(A)//2], A[-1])], [c[:2]] if c else []
+    if t == "symbol": x, y, w, h = a["box"]; return loop(G.corners(a["box"])), [(x+w/2, y+h/2)]
     if t == "rect": x, y, w, h = a["box"]; return loop(G.corners(a["box"])), [(x+w/2, y+h/2)]
     if t == "ellipse": x, y, w, h = a["box"]; X, Y = x+w/2, y+h/2; return [((X, y), (X, y)), ((x+w, Y), (x+w, Y)), ((X, y+h), (X, y+h)), ((x, Y), (x, Y))], [(X, Y)]
     return [], []

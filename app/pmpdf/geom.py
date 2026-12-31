@@ -162,7 +162,7 @@ def poly_area(p):
     return abs(sum(a[0]*b[1]-b[0]*a[1] for a, b in zip(p, p[1:]+p[:1]))/2)
 
 
-def scaled(a): return a["type"] in ("length", "perimeter", "area", "duct", "angle") or a.get("cad")
+def scaled(a): return a["type"] in ("length", "perimeter", "area", "duct", "angle") or a.get("cad") or a["type"] == "symbol" and bool(a.get("real"))
 
 
 def turned(a):
@@ -174,6 +174,7 @@ def measured(a):
     t, sc = a["type"], a.get("scale")
     if t in ("length", "perimeter"): return fmt_len(path_len(a["pts"]), sc)
     if t == "area": return fmt_area(poly_area(a["pts"]), sc)
+    if t == "symbol": return f"{fmt_size(a['real'][0], {'k': 1, 'sys': 'ft'})} × {fmt_size(a['real'][1], {'k': 1, 'sys': 'ft'})}" if a.get("real") else ""
     if t == "count": return f"{len(a['pts'])} counted"
     if t == "angle": return f"{turned(a):.1f}".rstrip("0").rstrip(".")+"°"
     if t == "duct": return f"{fmt_len(path_len(a['pts']), sc)}, {wide(a)} wide"
@@ -521,6 +522,9 @@ def drawn(a):
         items += [{"text": l, "x": p, "y": p+s*.95+i*s*LH, "size": s, "font": face(a), "color": c, "op": op} for i, l in enumerate(wrap(a["text"], fw-2*p, s, face(a))) if l]
         return out+[{"g": m, "items": items}]
     if t == "ref": m, W, H = frame(a); return [{"g": m, "items": numbered(a["text"], 0, 0, W, c, max(.8, W*.055))}]
+    if t == "symbol":
+        from . import symbols
+        m, W, H = frame(a); return [{"g": m, "items": symbols.drawn(a, W, H)}]
     if t == "scalebox": return scale_shapes(a)
     if t == "scalearea": return area_shapes(a)
     if t == "notes":

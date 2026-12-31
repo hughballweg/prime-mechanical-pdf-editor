@@ -14,7 +14,7 @@ ENDS = [("Plain", None), ("Arrow at the end", "end"), ("Arrow at the start", "st
 HATCH = [("Solid color", None), ("Diagonal lines", "diag"), ("Crossed lines", "cross"), ("Horizontal lines", "flat"), ("Square grid", "grid")]
 SHOWN = [("Above the line", "above"), ("Below the line", "below"), ("On the line", "on"), ("Don't show it", "off")]
 CLOSED = {"rect", "ellipse", "cloud", "polycloud", "polygon", "duct", "text", "callout", "cad:rect", "cad:circle", "cad:duct", "cad:poly"}
-STROKED = {"pen", "line", "arrow", "rect", "ellipse", "cloud", "polycloud", "polyline", "polygon", "callout", "length", "perimeter", "area", "duct", "angle", "arc"}
+STROKED = {"symbol", "pen", "line", "arrow", "rect", "ellipse", "cloud", "polycloud", "polyline", "polygon", "callout", "length", "perimeter", "area", "duct", "angle", "arc"}
 DASHED = {"line", "rect", "ellipse", "polyline", "polygon", "arc", "duct", "angle"}
 
 

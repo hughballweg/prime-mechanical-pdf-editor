@@ -5,7 +5,7 @@ from . import fonts, forms, geom as G, layers, objects
 
 fitz.TOOLS.mupdf_display_errors(False)
 SUBTYPE = {"pen": "Ink", "line": "Line", "arrow": "Line", "length": "Line", "polyline": "PolyLine", "arc": "PolyLine", "angle": "PolyLine", "duct": "PolyLine", "perimeter": "PolyLine", "polygon": "Polygon", "polycloud": "Polygon", "area": "Polygon", "rect": "Square", "cloud": "Square", "ellipse": "Circle", "text": "FreeText", "callout": "FreeText", "note": "Text", "highlight": "Highlight", "underline": "Underline", "strike": "StrikeOut", "squiggly": "Squiggly", "redact": "Square"}
-NAMES = {"pen": "Pencil", "line": "Line", "arrow": "Arrow", "length": "Distance", "polyline": "Polyline", "arc": "Arc", "angle": "Angle", "duct": "Duct", "perimeter": "Perimeter", "polygon": "Polygon", "polycloud": "Cloud", "area": "Area", "rect": "Rectangle", "cloud": "Cloud", "ellipse": "Oval", "text": "Text box", "callout": "Callout", "note": "Note", "highlight": "Highlight", "underline": "Underline", "strike": "Strikeout", "squiggly": "Squiggly", "redact": "Marked for redaction", "stamp": "Stamp", "count": "Count", "check": "Check mark", "cross": "Cross", "dot": "Dot", "ink": "Signature", "picture": "Picture", "ref": "Note number", "notes": "Notes box", "scalebox": "Scale box", "scalearea": "Scale area"}
+NAMES = {"pen": "Pencil", "line": "Line", "arrow": "Arrow", "length": "Distance", "polyline": "Polyline", "arc": "Arc", "angle": "Angle", "duct": "Duct", "perimeter": "Perimeter", "polygon": "Polygon", "polycloud": "Cloud", "area": "Area", "rect": "Rectangle", "cloud": "Cloud", "ellipse": "Oval", "text": "Text box", "callout": "Callout", "note": "Note", "highlight": "Highlight", "underline": "Underline", "strike": "Strikeout", "squiggly": "Squiggly", "redact": "Marked for redaction", "stamp": "Stamp", "count": "Count", "check": "Check mark", "cross": "Cross", "dot": "Dot", "ink": "Signature", "picture": "Picture", "ref": "Note number", "notes": "Notes box", "scalebox": "Scale box", "scalearea": "Scale area", "symbol": "Symbol"}
 
 CLOUDS = ("cloud", "polycloud"); LINKED = CLOUDS+("callout", "ref", "notes")
 
@@ -259,6 +259,10 @@ class Pdf:
         if G.scaled(a):
             old, sc = a.get("scale"), self.scale_for(n, a)
             if a["type"] == "duct" and sc and "scale" in a and (old or {}).get("k") != sc["k"]: a["gap"] = (a["gap"]*old["k"] if old else a.get("real") or a["gap"]/72)/sc["k"]   # a duct keeps its real width at any scale
+            if a["type"] == "symbol":  # so does a symbol, about its middle
+                k = sc["k"] if sc else G.PLAN; flip = a.get("rot", 0) % 180; x, y, bw, bh = a["box"]
+                if "scale" in a and (old or {}).get("k") != (sc or {}).get("k"): rw, rh = a["real"][::-1] if flip else a["real"]; a["box"] = [x+(bw-rw/k)/2, y+(bh-rh/k)/2, rw/k, rh/k]
+                else: r = [bw*k, bh*k]; a["real"] = r[::-1] if flip else r
             a["scale"] = sc
         if a["type"] == "duct" and a["scale"]: a["real"] = a["gap"]*a["scale"]["k"]
         if a["type"] == "scalebox": a["scale"] = next((q["scale"] for q in self.areas(n) if q["id"] == a.get("area")), None) or not a.get("area") and self.scales.get(n) or a["scale"]

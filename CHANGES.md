@@ -1,5 +1,13 @@
 # What's new
 
+## 1.14.0
+
+- More than one scale on a sheet: choose Scale area on the Draw tab, drag a box around a detail or enlarged plan, and pick its scale. What you draw in it measures at that scale.
+- Scale areas can have their own scale box. Their outline only shows on screen and is never printed from this program.
+- Symbols: diffusers, grilles, VAV boxes, fans, dampers, risers, tags and more. Click one, then click the page. They are drawn at their real size on any scale.
+- Tags count up by themselves, so VAV-1 is followed by VAV-2. Double-click a symbol to change its size or words.
+- Save your own symbols: select what you drew, right-click it and choose Save as a symbol.
+
 ## 1.13.0
 
 - Layers: put what you draw on layers such as Supply, Return, Exhaust and Notes. The new Layers button is on the Draw and View tabs.
