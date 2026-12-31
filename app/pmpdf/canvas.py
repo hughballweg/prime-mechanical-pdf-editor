@@ -5,6 +5,7 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, S
 from PySide6.QtGui import QColor, QCursor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF, QWheelEvent
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QComboBox, QLineEdit, QListWidget, QPlainTextEdit, QToolTip
 from . import fonts, geom as G, snap, spell, theme
+from .glide import Glide
 from .engine import style_of
 
 GAP, PADV, TILE, UNIT = 18, 24, 512, 96/72
@@ -41,7 +42,7 @@ class View(QAbstractScrollArea):
 
     def __init__(self, pdf, app):
         super().__init__(); self.pdf, self.app = pdf, app; self.z, self.fit, self.mode = 1.0, "page", "scroll"; self.cur = 0; self.tool, self.prev_tool = "select", "select"; self.rects, self.dl, self.tiles, self.queue = [], {}, {}, []; self.sel, self.sel_page = [], 0; self.fsel = None; self.ob = None; self.keep_ob = False; self.textsel = []; self.hits, self.hit = [], -1; self.drag = None; self.pts = []; self.mouse = QPointF(); self.editor = None; self.fedit = None; self.caches = {}; self.hover = None; self.imgs = {}; self.shape_rev = None; self.calib = False; self.cp, self.cp_page, self.typed, self.cdown, self.spot, self.geo, self.asked_scale = [], 0, "", None, None, {}, False
-        self.setFrameShape(QAbstractScrollArea.NoFrame); self.viewport().setMouseTracking(True); self.setFocusPolicy(Qt.StrongFocus); self.setAcceptDrops(True); self.viewport().setAcceptDrops(False); self.timer = QTimer(self); self.timer.setSingleShot(True); self.timer.timeout.connect(self._work); self.verticalScrollBar().setSingleStep(40); self.horizontalScrollBar().setSingleStep(40); self.layout_pages()
+        self.setFrameShape(QAbstractScrollArea.NoFrame); self.viewport().setMouseTracking(True); self.setFocusPolicy(Qt.StrongFocus); self.setAcceptDrops(True); self.viewport().setAcceptDrops(False); self.timer = QTimer(self); self.timer.setSingleShot(True); self.timer.timeout.connect(self._work); self.verticalScrollBar().setSingleStep(40); self.horizontalScrollBar().setSingleStep(40); self.heavy = 0; self.glide = Glide(self, self.turn_page, lambda: app.cfg.get("wheel_click", "roll") == "roll", lambda: app.cfg.get("wheel", 1)); self.layout_pages()
 
     # ------------------------------------------------------------ layout
     def dpr(self): return self.devicePixelRatioF()
@@ -130,7 +131,9 @@ class View(QAbstractScrollArea):
         while self.queue and time.time()-t < .025:
             k = self.queue.pop(0)
             if self.tiles.get(k, (None,))[0] == self.pdf.rev or k[1] != round(self.z*self.dpr(), 5): continue
-            try: self.tiles[k] = (self.pdf.rev, self._tile(k), time.time())
+            if self.glide.fast and self.heavy > .04: self.timer.start(80); return   # rolling past quickly: a heavy sheet is drawn once it slows down
+            a = time.time()
+            try: self.tiles[k] = (self.pdf.rev, self._tile(k), time.time()); self.heavy = time.time()-a
             except Exception: self.tiles[k] = (self.pdf.rev, QPixmap(1, 1), time.time())
         if len(self.tiles) > 220:
             for k in sorted(self.tiles, key=lambda k: self.tiles[k][2])[:60]: del self.tiles[k]
@@ -150,7 +153,7 @@ class View(QAbstractScrollArea):
                     k = (n, z, i, j); t = self.tiles.get(k)
                     if t: q.drawPixmap(QRectF(r.x()+i*step, r.y()+j*step, t[1].width()/d, t[1].height()/d), t[1], QRectF(t[1].rect()))
                     if not t or t[0] != self.pdf.rev: self.queue.append(k)
-            q.save(); q.setRenderHint(QPainter.Antialiasing); q.setClipRect(vis.adjusted(-8, -8, 8, 8)); self.app.cfg.get("grid") and self.grid_paint(q, n, r, vis); self.overlay(q, n, r); q.restore()
+            q.save(); q.setRenderHint(QPainter.Antialiasing); q.setClipRect(vis.adjusted(-8, -8, 8, 8)); self.app.cfg.get("grid") and self.grid_paint(q, n, r, vis); self.glide.fast or self.overlay(q, n, r); q.restore()
         if self.queue and not self.timer.isActive(): self.timer.start(0)
     def overlay(self, q, n, r):
         s = self.z*UNIT; m = QPen(SEL, 1.4); fs = self.fields(n)
@@ -785,6 +788,11 @@ class View(QAbstractScrollArea):
                 w = self.word_at(h)
                 if w is not None: self.textsel = [(h[0], w)]; self.viewport().update()
         else: self.mousePressEvent(e)
+    def turn_page(self, way):
+        """Single pages: the wheel roll goes on to the next page when this one has ended."""
+        if "scroll" in self.mode: return
+        n = self.cur+way*(2 if "two" in self.mode else 1)
+        if 0 <= n < len(self.pdf): self.go(n, 0 if way > 0 else None); v = self.verticalScrollBar(); way < 0 and v.setValue(v.maximum())
     def wheelEvent(self, e):
         if bool(e.modifiers() & Qt.ControlModifier) != bool(self.app.cfg.get("wheel_zoom")) and not e.modifiers() & Qt.ShiftModifier: self.set_zoom(self.z*(1.0015**e.angleDelta().y()), e.position()); return
         if "scroll" not in self.mode:

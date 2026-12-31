@@ -1,5 +1,12 @@
 # What's new
 
+## 1.12.0
+
+- Windows and popups now fit the screen they are on, also a smaller second display. The buttons at the bottom of a popup always show.
+- You can move the program by dragging any part of its top bar, buttons included. A window that is too large for the screen it lands on shrinks to fit.
+- Click the scroll wheel, then move the mouse up or down to roll through the pages. The farther you move it, the faster they go. Click again to stop. Settings can bring back dragging the page.
+- The program window can be made smaller than before.
+
 ## 1.11.1
 
 - Fixed: filled in form fields came out blank when you inserted pages from another PDF. They now come along with what you typed, and you can still change them.

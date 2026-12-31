@@ -2,6 +2,7 @@
 import copy
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, QVBoxLayout
+from . import fit
 from . import geom as G, theme
 from .spell import S, refresh
 
@@ -49,7 +50,7 @@ class SpellBox(QDialog):
         if kind == "page": box = next((m[0] for m in self.view.misspelled(n) if m[1] == w and box[0]-2 <= m[0][0] <= box[0]+box[2]+2 and box[1]-3 <= m[0][1] <= box[1]+box[3]+3), box)
         self.view.show_box(n, box); self.view.hits = [(n, G.corners([box[0]-2, box[1]-1, box[2]+4, box[3]+2]))]; self.view.hit = 0; self.view.viewport().update(); self.new.setFocus()
     def showEvent(self, e):
-        super().showEvent(e); r = self.win.stage; p = r.mapToGlobal(QPoint(r.width()-self.width()-24, 70)); self.move(p)
+        super().showEvent(e); r = self.win.stage; p = r.mapToGlobal(QPoint(r.width()-self.width()-24, 70)); fit.place(self, p.x(), p.y())
     def put(self, new):
         n, i, (kind, o, t), (a, b, w) = self.now; t2 = t[:a]+new+t[b:]
         if kind == "page": msg = self.pdf.replace_text(n, o, t2); msg and self.view.note.emit(msg)

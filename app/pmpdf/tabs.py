@@ -20,12 +20,14 @@ class Ghost(QWidget):
 
 class Tabs(QTabBar):
     moved = Signal(int, int)   # along this strip
-    def __init__(self, win): super().__init__(); self.win = win; self.held = None; self.ghost = None; self.mark = None; self.setContextMenuPolicy(Qt.CustomContextMenu); self.customContextMenuRequested.connect(self.menu)
+    def __init__(self, win): super().__init__(); self.win = win; self.held = None; self.first = None; self.ghost = None; self.mark = None; self.setContextMenuPolicy(Qt.CustomContextMenu); self.customContextMenuRequested.connect(self.menu)
     def mousePressEvent(self, e):
         super().mousePressEvent(e); i = self.tabAt(e.position().toPoint())
         if e.button() == Qt.LeftButton and i > 0: self.held = (self.win.body.widget(i), e.globalPosition().toPoint())
+        elif e.button() == Qt.LeftButton and i == 0: self.first = e.globalPosition().toPoint()
         elif e.button() == Qt.MiddleButton and i > 0: self.win.close_doc(i)
     def mouseMoveEvent(self, e):
+        if self.first and e.buttons() & Qt.LeftButton and self.win.win and (e.globalPosition().toPoint()-self.first).manhattanLength() > QApplication.startDragDistance(): self.first = None; self.win.win.carry(); return   # the Start tab carries the window
         if not self.held or not e.buttons() & Qt.LeftButton: return super().mouseMoveEvent(e)
         g = e.globalPosition().toPoint()
         if not self.ghost:
@@ -51,6 +53,7 @@ class Tabs(QTabBar):
         if self.ghost: self.ghost.close(); self.ghost.deleteLater(); self.releaseKeyboard()
         self.held = self.ghost = None; [w.bar.show_gap(None) for w in self.win.ALL]
     def mouseReleaseEvent(self, e):
+        self.first = None
         if not self.ghost: self.held = None; return super().mouseReleaseEvent(e)
         g = e.globalPosition().toPoint(); d = self.held[0]; to = self.track(g); i = to.bar.gap_at(g) if to else 0; self.let_go(); super().mouseReleaseEvent(e)
         if to is self.win: return

@@ -4,6 +4,7 @@ import html, os, re
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from . import fit
 
 NAVY, RED, INK, MUTED, WIDTH, TALL = "#283890", "#f01f24", "#1d2650", "#5b6275", 780, 450
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +23,7 @@ QScrollArea#unotes, QScrollArea#unotes > QWidget > QWidget {{ background: transp
 
 def label(text, name, rich=False, wrap=True): l = QLabel(text, objectName=name); l.setTextFormat(Qt.RichText if rich else Qt.PlainText); l.setWordWrap(wrap); return l
 def rich(t): return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t, quote=False))
+from . import fit
 
 
 class Band(QFrame):
@@ -51,8 +53,8 @@ class PrimeWindow(QDialog):
         l.addStretch(1); self.notes = QScrollArea(objectName="unotes"); self.notes.setWidgetResizable(True); self.notes.setFocusPolicy(Qt.NoFocus); self.notes.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.notes.setWidget(inner); o.addWidget(self.notes); f = QFrame(objectName="ufoot"); self.foot = QHBoxLayout(f); self.foot.setContentsMargins(24, 14, 24, 16); self.foot.setSpacing(10); o.addWidget(f)
     def button(self, text, name, f): b = QPushButton(text, objectName=name); b.clicked.connect(f); b.setCursor(Qt.PointingHandCursor); b.setDefault(name == "ugo"); b.setAutoDefault(name == "ugo"); self.foot.addWidget(b); return b
     def showEvent(self, e):
-        super().showEvent(e); l = self.notes.widget().layout(); room = max(180, self.screen().availableSize().height()-360); self.notes.setFixedHeight(max(90, min(TALL, room, l.totalHeightForWidth(WIDTH-14)+2))); o = self.layout(); o.activate(); self.setFixedHeight(o.totalHeightForWidth(WIDTH))
-        if p := self.parentWidget(): self.move(p.window().frameGeometry().center()-self.rect().center())
+        super().showEvent(e); l = self.notes.widget().layout(); room = max(180, fit.room(self).height()-310); self.notes.setFixedHeight(max(90, min(TALL, room, l.totalHeightForWidth(WIDTH-14)+2))); o = self.layout(); o.activate(); self.setFixedHeight(o.totalHeightForWidth(WIDTH))
+        fit.popup(self)
 
 
 class UpdateWindow(PrimeWindow):
