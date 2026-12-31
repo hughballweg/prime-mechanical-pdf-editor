@@ -4,7 +4,8 @@ import fitz
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QColor, QImage, QPageLayout, QPageSize, QPainter, QPen
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrinterInfo
-from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QProgressDialog, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QProgressDialog, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget
+from . import layers
 from .icons import icon
 from .look import face
 from .theme import C
@@ -26,7 +27,7 @@ class Preview(QWidget):
         for i in range(8, 0, -1): q.setBrush(QColor(24, 34, 66, 7)); q.drawRoundedRect(R.adjusted(-i, -i+3, i, i+3), i, i)
         q.setBrush(Qt.white); q.drawRect(R); q.setClipRect(QRectF(R.x()+area.x()*k, R.y()+area.y()*k, area.width()*k, area.height()*k))
         for n, r in items:
-            f = r.width()/b.size(n)[0]*k*d; key = (n, round(f, 4), b.gray.isChecked(), b.marks.isChecked())
+            f = r.width()/b.size(n)[0]*k*d; key = (n, round(f, 4), b.gray.isChecked(), b.marks.isChecked(), b.layers_on())
             if key not in self.cache:
                 if len(self.cache) > 40: self.cache.clear()
                 pm = b.list(n).get_pixmap(matrix=fitz.Matrix(f, f), colorspace=fitz.csGRAY if key[2] else fitz.csRGB, alpha=0); self.cache[key] = QImage(pm.samples, pm.width, pm.height, pm.stride, QImage.Format_Grayscale8 if key[2] else QImage.Format_RGB888).copy()
@@ -35,7 +36,7 @@ class Preview(QWidget):
 
 class PrintBox(QDialog):
     def __init__(self, parent, pdf, view, ranges):
-        super().__init__(parent); self.pdf, self.view, self.ranges = pdf, view, ranges; self.at = 0; self.bare = None; self.pr = QPrinter(QPrinter.HighResolution); self.pr.setDocName(pdf.name); self.setWindowTitle("Print"); self.resize(900, 640)
+        super().__init__(parent); self.pdf, self.view, self.ranges = pdf, view, ranges; self.at = 0; self.copy = {}; self.L = pdf.layers(); self.pr = QPrinter(QPrinter.HighResolution); self.pr.setDocName(pdf.name); self.setWindowTitle("Print"); self.resize(900, 640)
         o = QHBoxLayout(self); o.setContentsMargins(24, 22, 26, 22); o.setSpacing(26); l = QVBoxLayout(); l.setSpacing(10); o.addLayout(l, 1); self.pic = Preview(self); l.addWidget(self.pic, 1); h = QHBoxLayout(); l.addLayout(h); self.b = {}
         def arrow(ic, tip, k): b = QToolButton(); b.setIcon(icon(ic, 18)); b.setToolTip(tip); b.setAccessibleName(tip); b.clicked.connect(lambda: self.turn(k)); return b
         self.count = QLabel(); self.count.setAlignment(Qt.AlignCenter); self.count.setMinimumWidth(120); h.addStretch(); h.addWidget(arrow("left", "Previous sheet", -1)); h.addWidget(self.count); h.addWidget(arrow("right", "Next sheet", 1)); h.addStretch(); self.note = QLabel(objectName="dim"); self.note.setAlignment(Qt.AlignCenter); self.note.setWordWrap(True); self.note.setMinimumHeight(38); l.addWidget(self.note)
@@ -48,7 +49,11 @@ class PrintBox(QDialog):
         self.up = combo([("1", 1), ("2", 2), ("4", 4)]); g.addRow("Pages per sheet", self.up); self.two = combo([("Off", QPrinter.DuplexNone), ("Flip on the long edge", QPrinter.DuplexLongSide), ("Flip on the short edge", QPrinter.DuplexShortSide)]); g.addRow("Two-sided", self.two)
         c = QHBoxLayout(); c.setSpacing(8); self.col, self.gray = QPushButton("Color", objectName="seg"), QPushButton("Black and white", objectName="seg"); grp = QButtonGroup(self)
         for b in (self.col, self.gray): b.setCheckable(True); b.setAutoDefault(False); grp.addButton(b); c.addWidget(b, 1); b.toggled.connect(self.show_)
-        self.col.setChecked(True); g.addRow("Ink", c); self.marks = QCheckBox("Print comments and markups"); self.marks.setChecked(True); g.addRow("", self.marks); r.addStretch()
+        self.col.setChecked(True); g.addRow("Ink", c); self.marks = QCheckBox("Print comments and markups"); self.marks.setChecked(True); g.addRow("", self.marks)
+        self.lay = combo([("As they show now", "now"), ("All layers", "all"), ("Choose layers", "some")]); self.llist = QListWidget(); self.llist.setMaximumHeight(min(170, 34*len(self.L)+10)); self.llist.setSelectionMode(QListWidget.NoSelection)
+        for name, on, out in self.L: i = QListWidgetItem(name); i.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled); i.setCheckState(Qt.Checked if on and out else Qt.Unchecked); self.llist.addItem(i)
+        if self.L: g.addRow("Layers", self.lay); g.addRow("", self.llist); self.llist.hide(); self.lay.currentIndexChanged.connect(lambda _: (self.llist.setVisible(self.lay.currentData() == "some"), self.show_())); self.llist.itemChanged.connect(self.show_)
+        r.addStretch()
         bb = QDialogButtonBox(); self.ok = bb.addButton("Print", QDialogButtonBox.AcceptRole); self.ok.setObjectName("primary"); self.ok.setDefault(True); bb.addButton("Cancel", QDialogButtonBox.RejectRole); bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); r.addWidget(bb)
         self.printer.currentIndexChanged.connect(self.set_printer); self.pages.textEdited.connect(lambda: self.which.setCurrentIndex(2)); self.pages.textChanged.connect(self.reset)
         for w in (self.which, self.up): w.currentIndexChanged.connect(self.reset)
@@ -76,12 +81,16 @@ class PrintBox(QDialog):
         p = self.pr; p.setCopyCount(self.copies.value()); p.setCollateCopies(self.collate.isChecked()); p.setColorMode(QPrinter.GrayScale if self.gray.isChecked() else QPrinter.Color); self.two.isEnabled() and p.setDuplex(self.two.currentData())
     # -------------------------------------------------- what goes on each sheet
     def size(self, n): return self.pdf.size(n)
+    def layers_on(self):
+        """The names of the layers that go on paper."""
+        k = self.lay.currentData(); return frozenset(self.llist.item(i).text() for i in range(self.llist.count()) if self.llist.item(i).checkState() == Qt.Checked) if k == "some" else frozenset(n for n, on, out in self.L if k == "all" or on and out)
     def list(self, n):
-        if self.marks.isChecked(): return self.view.list(n)
-        if self.bare is None:  # a copy with the markups off and the form answers kept
-            self.bare = fitz.open(stream=self.pdf.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf")
-            for p in self.bare: [p.delete_annot(a) for a in list(p.annots() or [])]
-        return self.bare[n].get_displaylist()
+        on, marks = self.layers_on(), self.marks.isChecked()
+        if marks and on == {n for n, o, _ in self.L if o}: return self.view.list(n)
+        if marks not in self.copy:  # a copy, so nothing changes on the screen. Without markups, the form answers are kept
+            d = self.copy[marks] = fitz.open(stream=self.pdf.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf")
+            for p in [] if marks else d: [p.delete_annot(a) for a in list(p.annots() or [])]
+        d = self.copy[marks]; self.L and layers.show(d, {k: k in on for k, *_ in self.L}); return d[n].get_displaylist()
     def chosen(self):
         k = self.which.currentData(); return list(range(len(self.pdf))) if k == "all" else [self.view.cur] if k == "cur" else (self.ranges(self.pages.text(), len(self.pdf)) or []) if self.pages.text().strip() else []
     def sheets(self): L, k = self.chosen(), self.up.currentData(); return [L[i:i+k] for i in range(0, len(L), k)]

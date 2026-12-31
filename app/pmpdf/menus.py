@@ -149,6 +149,7 @@ def marks(m, win, h, a):
     def move(f, what="Edit markup"):
         old = [q for q in ms if q["type"] != "other"]; new = copy.deepcopy(old); f(new); v.sel = win.pdf.set_marks(n, new, old); v.picked.emit()
     def line(how): B = [G.bounds(q) for q in own]; D = shifts(B, how, W, H); move(lambda new: [G.transform(q, (1, 0, 0, 1, *d)) for q, d in zip(new, D)])
+    f = m.sub("layers", "Layer"); on = {q["layer"] for q in ms}; [f.add(None, k or "No layer", lambda k=k: win.to_layer(k), tick=on == {k}) for k in ("", *[k for k, *_ in win.pdf.layers()])]; f.line(); f.add("add", "New layer", lambda: win.to_layer(None))
     f = m.sub("front", "Arrange"); f.add("front", "Bring to front", win.marks_front); f.add("behind", "Send to back", win.marks_back)
     if own and not locked:
         if free:

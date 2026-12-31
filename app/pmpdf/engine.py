@@ -1,7 +1,7 @@
 """One open PDF: reading it, changing it, undoing and saving. All page changes happen here."""
 import contextlib, datetime, json, math, os, re, sys, tempfile, uuid
 import fitz
-from . import fonts, forms, geom as G, objects
+from . import fonts, forms, geom as G, layers, objects
 
 fitz.TOOLS.mupdf_display_errors(False)
 SUBTYPE = {"pen": "Ink", "line": "Line", "arrow": "Line", "length": "Line", "polyline": "PolyLine", "arc": "PolyLine", "angle": "PolyLine", "duct": "PolyLine", "perimeter": "PolyLine", "polygon": "Polygon", "polycloud": "Polygon", "area": "Polygon", "rect": "Square", "cloud": "Square", "ellipse": "Circle", "text": "FreeText", "callout": "FreeText", "note": "Text", "highlight": "Highlight", "underline": "Underline", "strike": "StrikeOut", "squiggly": "Squiggly", "redact": "Square"}
@@ -47,7 +47,7 @@ class Pdf:
         if self.doc.page_count < 1: raise ValueError("This file has no pages.")
         self.keep_pw = password if self.locked else None; self.new_pw = None
         self.past, self.future, self.dirty, self.rev, self.saved_rev, self.on_change = [], [], False, 0, 0, None
-        self.scales = {}; self._imgs = {}; self.snap = None; self.author = ""
+        self.scales = {}; self._imgs = {}; self.snap = None; self.layer = ""; self.author = ""
         try: self.scales = {int(k): v for k, v in json.loads(self._cat("PMScales") or "{}").items()}
         except Exception: pass
 
@@ -69,7 +69,10 @@ class Pdf:
         self.dirty = True; self._done()
 
     def _load(self, data, scales):
-        self.snap = data; self.doc = fitz.open(stream=data, filetype="pdf"); self.scales = {int(k): v for k, v in json.loads(scales).items()}
+        was = layers.state(self.doc) if self.doc is not None else {}; self.snap = data; self.doc = fitz.open(stream=data, filetype="pdf"); now = layers.state(self.doc)
+        if any(now.get(k, v) != v for k, v in was.items()): layers.show(self.doc, was); self.snap = None   # undo changes the drawing, not which layers show
+        if self.layer not in now: self.layer = ""
+        self.scales = {int(k): v for k, v in json.loads(scales).items()}
 
     def _done(self):
         self.rev += 1
@@ -78,6 +81,37 @@ class Pdf:
     def _travel(self, a, b):
         if not a: return
         what, data, scales = a.pop(); b.append((what, self.snap or self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), json.dumps(self.scales))); self._load(data, scales); self.dirty = True; self._done()
+
+    # ------------------------------------------------------------ layers
+    def layers(self):
+        """[(name, showing, printing)]"""
+        p = layers.prints(self.doc); return [(k, on, p[k]) for k, on in layers.state(self.doc).items()]
+    def show_layers(self, want):
+        """Turning layers on and off is a way of looking, not a change to undo. A signed file keeps its exact bytes."""
+        keep = self.rev == self.saved_rev and self.signed(); layers.show(self.doc, want); self.snap = None
+        if self.layer and not want.get(self.layer, True): self.layer = ""
+        self._done()
+        if keep: self.saved_rev = self.rev
+    def add_layers(self, names):
+        with self.change("Add layer"): [layers.add(self.doc, n) for n in names]
+    def rename_layer(self, old, new):
+        on = self.layer == old
+        with self.change("Rename layer"): layers.rename(self.doc, old, new)
+        if on: self.layer = new
+    def drop_layer(self, name):
+        if self.layer == name: self.layer = ""
+        with self.change("Delete layer"): layers.remove(self.doc, name)
+    def print_layer(self, name, on):
+        with self.change("Layer printing"): layers.printing(self.doc, name, on)
+    def put_on_layer(self, n, xrefs, name):
+        """Moves markups to a layer. Everything that belongs to a cloud goes with it."""
+        M = self.marks(n); ids = {a["id"] for a in M if a["xref"] in xrefs and a["type"] in CLOUDS and a.get("id")}; xs = set(xrefs) | {a["xref"] for a in M if a.get("cloud") in ids}
+        with self.change("Move to layer"): o = layers.add(self.doc, name) if name else 0; [self.doc.xref_set_key(x, "OC", f"{o} 0 R" if o else "null") for x in xs]
+    def _layer_for(self, n, a):
+        """The layer a markup is written on: its own, its cloud's, or the one being drawn on."""
+        if "layer" in a: return a["layer"]
+        if a.get("cloud"): return next((m["layer"] for m in self.marks(n) if m.get("id") == a["cloud"]), self.layer)
+        return "" if a["type"] in ("notes", "scalebox", "redact") else self.layer
 
     def undo(self): self._travel(self.past, self.future)
     def redo(self): self._travel(self.future, self.past)
@@ -150,7 +184,7 @@ class Pdf:
     def extract(self, ns, marks="keep", turn=0):
         """The pages as a new file. marks: keep, flat (part of the page) or out."""
         d = fitz.open(stream=self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf"); forms.select(d, list(ns)); sc = {i: self.scales[n] for i, n in enumerate(ns) if n in self.scales}; d.xref_set_key(d.pdf_catalog(), "PMScales", pdfstr(json.dumps(sc)) if sc else "null")
-        if marks == "flat": d.bake(annots=True, widgets=False)
+        if marks == "flat": layers.bake(d, True, False)
         elif marks == "out":
             for i in range(len(d)):
                 p = d[i]
@@ -220,7 +254,7 @@ class Pdf:
         self.doc.insert_pdf(tmp); last = self.doc[len(self)-1]; x = last.get_images(full=True)[0][0]; self.doc.delete_page(len(self)-1); return x
 
     def _write_mark(self, n, a):
-        page = self.doc[n]; M = self.M(page); a = dict(a); a.pop("xref", None); a.setdefault("id", uuid.uuid4().hex[:12]); a.setdefault("at_time", datetime.datetime.now().isoformat(timespec="seconds"))
+        page = self.doc[n]; M = self.M(page); a = dict(a); on = self._layer_for(n, a); [a.pop(k, None) for k in ("xref", "layer", "hidden")]; a.setdefault("id", uuid.uuid4().hex[:12]); a.setdefault("at_time", datetime.datetime.now().isoformat(timespec="seconds"))
         if G.scaled(a): a["scale"] = self.scales.get(n)
         if a["type"] == "duct" and a["scale"]: a["real"] = a["gap"]*a["scale"]["k"]
         if a["type"] == "scalebox": a["scale"] = self.scales.get(n) or a["scale"]
@@ -237,6 +271,7 @@ class Pdf:
         if a.get("width") and "quads" not in a: d += f"/BS<</W {G.num(a['width'])}>>"
         if a.get("fill") and st in ("Square", "Circle", "Polygon"): d += f"/IC[{G.nums(G.rgb(a['fill']))}]"
         if t != "picture": d += "/PMData"+pdfstr(json.dumps({"m": M, "r": rect, "a": a}))
+        if on: d += f"/OC {layers.add(self.doc, on)} 0 R"
         x = self.doc.get_new_xref(); self.doc.update_object(x, f"<<{d}>>"); holder, refs = self._refs(page); self._set_refs(page, holder, refs.rstrip()[:-1]+f" {x} 0 R]"); return x
 
     def _drop(self, n, xref):
@@ -247,7 +282,7 @@ class Pdf:
 
     def marks(self, n):
         """Every markup on the page, ours as editable dicts, others as plain boxes."""
-        page = self.doc[n]; out = []; M = self.M(page)
+        page = self.doc[n]; out = []; M = self.M(page); L = dict(layers.groups(self.doc)); shown = layers.state(self.doc) if L else {}
         for an in page.annots() or []:
             kind = an.type[1]
             if kind in ("Link", "Popup", "Widget"): continue
@@ -258,7 +293,7 @@ class Pdf:
                     if max(abs(p-q) for p, q in zip(r, o["r"])) < .6: m = G.transform(o["a"], G.mul(G.inv(M), o["m"]))
                 except Exception: m = None
             if m is None: m = {"type": "other", "kind": {"FreeText": "Text box", "Square": "Rectangle", "Circle": "Oval", "Text": "Note", "Ink": "Pencil"}.get(kind, kind), "box": self.base_box(page, an.rect), "text": info.get("content") or "", "author": info.get("title") or "", "at_time": self._when(info.get("modDate") or info.get("creationDate"))}
-            m["xref"] = an.xref; out.append(m)
+            m["xref"] = an.xref; m["layer"] = L.get(layers.of(self.doc, an.xref), "") if L else ""; m["hidden"] = not shown.get(m["layer"], True); out.append(m)
         return out
     @staticmethod
     def _when(s):
@@ -553,7 +588,7 @@ class Pdf:
                 f = int(v.split()[0]); nums = lambda k, src: [float(q) for q in re.findall(r"-?\d*\.?\d+(?:[eE][-+]?\d+)?", self.doc.xref_get_key(src, k)[1])]; b, m, r = nums("BBox", f), nums("Matrix", f), nums("Rect", x); m = tuple(m) if len(m) == 6 else G.ID
                 if len(b) != 4 or len(r) != 4: continue
                 q = G.bbox([G.app(m, p) for p in ((b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3]))]); sx = abs(r[2]-r[0])/q[2] if q[2] > 1e-6 else 1; sy = abs(r[3]-r[1])/q[3] if q[3] > 1e-6 else 1
-                self.doc.xref_set_key(f, "Subtype", "/Form"); self.doc.xref_set_key(f, "Type", "/XObject"); objects.stamp(self, n, f, (sx, 0, 0, sy, min(r[0], r[2])-q[0]*sx, min(r[1], r[3])-q[1]*sy)); self._drop(n, x); done += 1
+                self.doc.xref_set_key(f, "Subtype", "/Form"); self.doc.xref_set_key(f, "Type", "/XObject"); o = layers.of(self.doc, x); o and self.doc.xref_set_key(f, "OC", f"{o} 0 R"); objects.stamp(self, n, f, (sx, 0, 0, sy, min(r[0], r[2])-q[0]*sx, min(r[1], r[3])-q[1]*sy)); self._drop(n, x); done += 1
             return done
     def drop_link(self, n, xref):
         with self.change("Delete link"):
@@ -580,6 +615,7 @@ class Pdf:
     def apply_redactions(self):
         total = 0
         with self.change("Apply redactions"):
+            was = layers.state(self.doc); was and layers.show(self.doc, dict.fromkeys(was, True))   # what is on a hidden layer must go as well
             for n in range(len(self)):
                 reds = [m for m in self.marks(n) if m["type"] == "redact"]
                 if not reds: continue
@@ -594,6 +630,7 @@ class Pdf:
                 page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS, graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED, text=fitz.PDF_REDACT_TEXT_REMOVE)
             c = self.doc.pdf_catalog()
             for k in ("StructTreeRoot", "MarkInfo", "PieceInfo"): self.doc.xref_set_key(c, k, "null")
+            was and layers.show(self.doc, was)
         return total
     def sanitize(self):
         with self.change("Remove hidden information"): self.doc.scrub(clean_pages=False, hidden_text=False, redactions=False, reset_fields=False, reset_responses=False, remove_links=False); self.doc.set_metadata({})
@@ -646,7 +683,7 @@ class Pdf:
             for n in pages if pages is not None else range(len(self)): w, h = self.size(n); self._dress(n, "PMbg", [{"d": G.poly(G.corners((-1, -1, w+2, h+2)), True), "fill": color}], under=True)
 
     def flatten(self, annots=True, widgets=True):
-        with self.change("Flatten"): self.doc.bake(annots=annots, widgets=widgets)
+        with self.change("Flatten"): layers.bake(self.doc, annots, widgets)
 
     # ------------------------------------------------------------ form fields
     KINDS = {fitz.PDF_WIDGET_TYPE_TEXT: "text", fitz.PDF_WIDGET_TYPE_CHECKBOX: "check", fitz.PDF_WIDGET_TYPE_RADIOBUTTON: "radio", fitz.PDF_WIDGET_TYPE_COMBOBOX: "combo", fitz.PDF_WIDGET_TYPE_LISTBOX: "list", fitz.PDF_WIDGET_TYPE_BUTTON: "button", fitz.PDF_WIDGET_TYPE_SIGNATURE: "sign"}

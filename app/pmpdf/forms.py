@@ -1,6 +1,7 @@
 """Keeps a PDF's list of form fields right when pages come, go or change places. Without it other programs, and the next insert, don't see the fields."""
 import re
 import fitz
+from . import layers
 
 refs = lambda s: [int(x) for x in re.findall(r"(\d+) 0 R", s)]
 
@@ -54,4 +55,4 @@ def select(doc, order):
 
 def join(doc, src, frm=0, to=-1, at=-1, fields=True):
     """Put pages of another file into this one, with filled in fields and what is typed in them."""
-    mend(src); mend(doc); doc.insert_pdf(src, from_page=frm, to_page=to, start_at=at, widgets=fields); mend(doc)
+    mend(src); mend(doc); doc.insert_pdf(src, from_page=frm, to_page=to, start_at=at, widgets=fields); mend(doc); layers.adopt(doc, src)

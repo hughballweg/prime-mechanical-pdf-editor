@@ -100,7 +100,7 @@ class View(QAbstractScrollArea):
     # ------------------------------------------------------------ drawing pages
     def refresh(self):
         """The document changed."""
-        self.dl.clear(); self.caches.clear(); self.hover = None; self.ob = self.ob if self.keep_ob else None; sizes = [len(self.pdf)]+[self.pdf.size(i) for i in range(len(self.pdf))]
+        self.dl.clear(); self.caches.clear(); self.hover = None; self.sel = [x for x in self.sel if any(m["xref"] == x for m in self.marks(self.sel_page))] if self.sel and self.sel_page < len(self.pdf) else self.sel; self.ob = self.ob if self.keep_ob else None; sizes = [len(self.pdf)]+[self.pdf.size(i) for i in range(len(self.pdf))]
         if sizes != self.shape_rev: self.tiles.clear(); self.sel = []; self.fsel = None; self.textsel = []; a = self.anchor(); self.layout_pages(); self.go(min(a[0], len(self.pdf)-1), a[1])
         self.viewport().update()
     def list(self, n):
@@ -113,7 +113,7 @@ class View(QAbstractScrollArea):
         if k not in self.caches: self.caches[k] = make(n)
         return self.caches[k]
     def words(self, n): return self.cache("w", n, self.pdf.words)
-    def marks(self, n): return self.cache("m", n, self.pdf.marks)
+    def marks(self, n): return self.cache("m", n, lambda n: [m for m in self.pdf.marks(n) if not m["hidden"]])   # what is on a layer that is off can't be picked
     def fields(self, n): return self.cache("f", n, self.pdf.fields)
     def units(self, n): return self.cache("u", n, self.pdf.text_units)
     def little(self):

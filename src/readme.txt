@@ -1,4 +1,4 @@
-Prime Mechanical PDF Editor 1.12.0
+Prime Mechanical PDF Editor 1.13.0
 
 A PDF editor written in Python. Your files stay on this PC.
 

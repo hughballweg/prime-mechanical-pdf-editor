@@ -1,5 +1,13 @@
 # What's new
 
+## 1.13.0
+
+- Layers: put what you draw on layers such as Supply, Return, Exhaust and Notes. The new Layers button is on the Draw and View tabs.
+- Click the eye next to a layer to hide or show it, and click the layer's name to draw on it.
+- The Print screen lets you choose which layers go on paper. The printer beside a layer keeps it off paper every time.
+- Move a drawing to another layer from the right-click menu or the drawing options on the right.
+- Layers stay in the PDF, so other programs that support layers can show and hide them too.
+
 ## 1.12.0
 
 - Windows and popups now fit the screen they are on, also a smaller second display. The buttons at the bottom of a popup always show.
