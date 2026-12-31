@@ -153,7 +153,12 @@ def to_images(job):
     tell(len(P), len(P))
 
 
-TASKS = {"ocr": ocr, "word": to_word, "excel": to_excel, "ppt": to_ppt, "text": to_text, "images": to_images}
+def many(job):
+    from . import batch
+    json.dump(batch.run(job, tell, ocr_page), open(job["result"], "w", encoding="utf-8"))
+
+
+TASKS = {"many": many, "ocr": ocr, "word": to_word, "excel": to_excel, "ppt": to_ppt, "text": to_text, "images": to_images}
 if __name__ == "__main__":
     job = json.load(open(sys.argv[1], encoding="utf-8"))
     try: TASKS[job["task"]](job)

@@ -707,7 +707,7 @@ class Pdf:
             for j, n in enumerate(pages):
                 w, h = self.size(n); k = min(3, max(1, min(w, h)/612)); s, m, ps = o["size"]*k, 24*k, []
                 for key, ax, y in (("tl", 0, m+s*.3), ("tc", .5, m+s*.3), ("tr", 1, m+s*.3), ("bl", 0, h-m), ("bc", .5, h-m), ("br", 1, h-m)):
-                    t = (o.get(key) or "").replace("{page}", str(n+1)).replace("{pages}", str(len(self))).replace("{date}", datetime.date.today().strftime("%m/%d/%Y")).replace("{file}", self.name).replace("{bates}", o.get("prefix", "")+str(o.get("start", 1)+j).zfill(o.get("digits", 6))+o.get("suffix", ""))
+                    t = (o.get(key) or "").replace("{page}", str(n+1+o.get("first", 0))).replace("{pages}", str(o.get("total") or len(self))).replace("{date}", datetime.date.today().strftime("%m/%d/%Y")).replace("{file}", self.name).replace("{bates}", o.get("prefix", "")+str(o.get("start", 1)+j).zfill(o.get("digits", 6))+o.get("suffix", ""))
                     if t: ps.append({"text": t, "x": m+(w-2*m-G.text_w(t, s))*ax, "y": y, "size": s, "font": "sans", "color": o.get("color", "#1c1c1c")})
                 if ps: self._dress(n, "PMhf", ps)
     def watermark(self, o, pages=None):

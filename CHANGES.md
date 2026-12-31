@@ -6,6 +6,8 @@
 - Mentions of other sheets, such as See M501, become clickable. They get a thin blue line on screen, and Back or Alt+Left returns you to where you were.
 - Type a sheet number such as M101 in the page box to go there. The numbers also show in the Pages sidebar and stay with their page when you move it or put it in another file.
 - If a title block is unusual, drag a box around its number once, and the same place is read on every sheet.
+- Many files, on the Convert tab: stamp, add headers and page numbers, make scans searchable, or combine a whole folder of PDFs and pictures at once. A picture shows the result before you start.
+- Your own files stay as they are. The finished copies go in a new folder, and a list tells you if any file had to be left out and why.
 
 ## 1.14.0
 
