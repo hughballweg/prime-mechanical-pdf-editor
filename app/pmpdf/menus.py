@@ -12,7 +12,7 @@ from .sidebars import PALETTE
 
 LOOK = ("color", "op", "width", "fill", "fop", "hatch", "bare", "round", "ends", "dash", "dim", "font", "size", "bold", "ital")
 COLORS = dict(zip(PALETTE, ("Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Navy", "Purple", "Pink", "Brown", "Black", "Gray", "Light gray", "White")))
-FIXED = ("ref", "notes", "scalebox")          # one of a kind, or tied to something else
+FIXED = ("ref", "notes", "scalebox", "scalearea")          # one of a kind, or tied to something else
 PLAIN = ("other",)+FIXED
 
 
@@ -125,7 +125,7 @@ def marks(m, win, h, a):
         if t in ("cloud", "polycloud"): m.add("callout", "Add callout", lambda: v.add_callout(n, a)); m.add("ref", "Add note number", lambda: v.add_ref(n, a))
         if t == "ref": m.add("edit", "Change number", lambda: v.edit_ref(n, copy.deepcopy(a))); m.add("notes", "Write note", lambda: v.write_note(n, a["text"]))
         if t == "notes": m.add("edit", "Edit title", lambda: v.edit_notes(n, a, None))
-        if t == "scalebox": m.add("scale", "Change scale", lambda: win.a_rescale(n))
+        if t in ("scalebox", "scalearea"): m.add("scale", "Change scale", lambda: win.a_rescale((n, a)))
         m.add("note", "Comment", lambda: win.comment(n, a)); m.line()
     m.add("cut", "Cut", win.c_cut, "Ctrl+X", on=loose); m.add("copy", "Copy", win.c_copy, "Ctrl+C", on=loose); pastes(m, win, h)
     m.add("copy", "Duplicate", win.marks_copy, on=loose); m.add("pages", "Copy to other pages", lambda: win.marks_to_pages(), on=loose); m.add("trash", "Delete", v.delete_picked, "Del", on=not locked); m.line()

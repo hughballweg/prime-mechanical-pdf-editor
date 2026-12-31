@@ -98,7 +98,12 @@ def bake(doc, annots=True, widgets=True):
     if annots and spot(doc):
         for n in range(len(doc)):
             if get(doc, doc.page_xref(n), "Annots")[0] != "null": L[n] = {x: get(doc, x, "OC")[1] for x, k, _ in doc[n].annot_xrefs() if of(doc, x)}
+    A = {}   # scale areas are a help for drawing, so they stay as they are
+    for n in range(len(doc)) if annots else []:
+        p = doc[n]; p = p if get(doc, p.xref, "Annots")[0] != "null" else None; xs = [x for x, _, _ in p.annot_xrefs() if '"scalearea"' in get(doc, x, "PMData")[1]] if p else []
+        if xs: A[n] = xs; doc.xref_set_key(p.xref, "Annots", "["+" ".join(f"{x} 0 R" for x, _, _ in p.annot_xrefs() if x not in xs)+"]")
     doc.bake(annots=annots, widgets=widgets)
+    for n, xs in A.items(): x = doc.page_xref(n); t, v = get(doc, x, "Annots"); v = doc.xref_object(int(v.split()[0]), compressed=True) if t == "xref" else v if t == "array" else "[]"; doc.xref_set_key(x, "Annots", v.rstrip()[:-1]+" "+" ".join(f"{q} 0 R" for q in xs)+"]")
     for n, m in L.items():
         for x, oc in m.items():
             p = doc.page_xref(n); t, v = get(doc, p, "Resources"); r, k = (int(v.split()[0]), "") if t == "xref" else (p, "Resources/"); t, v = get(doc, r, k+"XObject")

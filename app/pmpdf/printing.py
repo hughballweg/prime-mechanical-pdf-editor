@@ -86,10 +86,11 @@ class PrintBox(QDialog):
         k = self.lay.currentData(); return frozenset(self.llist.item(i).text() for i in range(self.llist.count()) if self.llist.item(i).checkState() == Qt.Checked) if k == "some" else frozenset(n for n, on, out in self.L if k == "all" or on and out)
     def list(self, n):
         on, marks = self.layers_on(), self.marks.isChecked()
-        if marks and on == {n for n, o, _ in self.L if o}: return self.view.list(n)
+        areas = any(self.pdf.areas(n))
+        if marks and not areas and on == {n for n, o, _ in self.L if o}: return self.view.list(n)
         if marks not in self.copy:  # a copy, so nothing changes on the screen. Without markups, the form answers are kept
             d = self.copy[marks] = fitz.open(stream=self.pdf.doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE), filetype="pdf")
-            for p in [] if marks else d: [p.delete_annot(a) for a in list(p.annots() or [])]
+            for p in d: [p.delete_annot(a) for a in list(p.annots() or []) if not marks or '"scalearea"' in d.xref_get_key(a.xref, "PMData")[1]]   # the outline of a scale area is never printed
         d = self.copy[marks]; self.L and layers.show(d, {k: k in on for k, *_ in self.L}); return d[n].get_displaylist()
     def chosen(self):
         k = self.which.currentData(); return list(range(len(self.pdf))) if k == "all" else [self.view.cur] if k == "cur" else (self.ranges(self.pages.text(), len(self.pdf)) or []) if self.pages.text().strip() else []

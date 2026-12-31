@@ -5,7 +5,7 @@ from . import fonts, forms, geom as G, layers, objects
 
 fitz.TOOLS.mupdf_display_errors(False)
 SUBTYPE = {"pen": "Ink", "line": "Line", "arrow": "Line", "length": "Line", "polyline": "PolyLine", "arc": "PolyLine", "angle": "PolyLine", "duct": "PolyLine", "perimeter": "PolyLine", "polygon": "Polygon", "polycloud": "Polygon", "area": "Polygon", "rect": "Square", "cloud": "Square", "ellipse": "Circle", "text": "FreeText", "callout": "FreeText", "note": "Text", "highlight": "Highlight", "underline": "Underline", "strike": "StrikeOut", "squiggly": "Squiggly", "redact": "Square"}
-NAMES = {"pen": "Pencil", "line": "Line", "arrow": "Arrow", "length": "Distance", "polyline": "Polyline", "arc": "Arc", "angle": "Angle", "duct": "Duct", "perimeter": "Perimeter", "polygon": "Polygon", "polycloud": "Cloud", "area": "Area", "rect": "Rectangle", "cloud": "Cloud", "ellipse": "Oval", "text": "Text box", "callout": "Callout", "note": "Note", "highlight": "Highlight", "underline": "Underline", "strike": "Strikeout", "squiggly": "Squiggly", "redact": "Marked for redaction", "stamp": "Stamp", "count": "Count", "check": "Check mark", "cross": "Cross", "dot": "Dot", "ink": "Signature", "picture": "Picture", "ref": "Note number", "notes": "Notes box", "scalebox": "Scale box"}
+NAMES = {"pen": "Pencil", "line": "Line", "arrow": "Arrow", "length": "Distance", "polyline": "Polyline", "arc": "Arc", "angle": "Angle", "duct": "Duct", "perimeter": "Perimeter", "polygon": "Polygon", "polycloud": "Cloud", "area": "Area", "rect": "Rectangle", "cloud": "Cloud", "ellipse": "Oval", "text": "Text box", "callout": "Callout", "note": "Note", "highlight": "Highlight", "underline": "Underline", "strike": "Strikeout", "squiggly": "Squiggly", "redact": "Marked for redaction", "stamp": "Stamp", "count": "Count", "check": "Check mark", "cross": "Cross", "dot": "Dot", "ink": "Signature", "picture": "Picture", "ref": "Note number", "notes": "Notes box", "scalebox": "Scale box", "scalearea": "Scale area"}
 
 CLOUDS = ("cloud", "polycloud"); LINKED = CLOUDS+("callout", "ref", "notes")
 
@@ -47,7 +47,7 @@ class Pdf:
         if self.doc.page_count < 1: raise ValueError("This file has no pages.")
         self.keep_pw = password if self.locked else None; self.new_pw = None
         self.past, self.future, self.dirty, self.rev, self.saved_rev, self.on_change = [], [], False, 0, 0, None
-        self.scales = {}; self._imgs = {}; self.snap = None; self.layer = ""; self.author = ""
+        self.scales = {}; self._imgs = {}; self.snap = None; self._known = {}; self.layer = ""; self.author = ""
         try: self.scales = {int(k): v for k, v in json.loads(self._cat("PMScales") or "{}").items()}
         except Exception: pass
 
@@ -69,13 +69,13 @@ class Pdf:
         self.dirty = True; self._done()
 
     def _load(self, data, scales):
-        was = layers.state(self.doc) if self.doc is not None else {}; self.snap = data; self.doc = fitz.open(stream=data, filetype="pdf"); now = layers.state(self.doc)
+        self._known = {}; was = layers.state(self.doc) if self.doc is not None else {}; self.snap = data; self.doc = fitz.open(stream=data, filetype="pdf"); now = layers.state(self.doc)
         if any(now.get(k, v) != v for k, v in was.items()): layers.show(self.doc, was); self.snap = None   # undo changes the drawing, not which layers show
         if self.layer not in now: self.layer = ""
         self.scales = {int(k): v for k, v in json.loads(scales).items()}
 
     def _done(self):
-        self.rev += 1
+        self.rev += 1; self._known = {}
         if self.on_change: self.on_change()
 
     def _travel(self, a, b):
@@ -111,7 +111,7 @@ class Pdf:
         """The layer a markup is written on: its own, its cloud's, or the one being drawn on."""
         if "layer" in a: return a["layer"]
         if a.get("cloud"): return next((m["layer"] for m in self.marks(n) if m.get("id") == a["cloud"]), self.layer)
-        return "" if a["type"] in ("notes", "scalebox", "redact") else self.layer
+        return "" if a["type"] in ("notes", "scalebox", "scalearea", "redact") else self.layer
 
     def undo(self): self._travel(self.past, self.future)
     def redo(self): self._travel(self.future, self.past)
@@ -255,12 +255,16 @@ class Pdf:
 
     def _write_mark(self, n, a):
         page = self.doc[n]; M = self.M(page); a = dict(a); on = self._layer_for(n, a); [a.pop(k, None) for k in ("xref", "layer", "hidden")]; a.setdefault("id", uuid.uuid4().hex[:12]); a.setdefault("at_time", datetime.datetime.now().isoformat(timespec="seconds"))
-        if G.scaled(a): a["scale"] = self.scales.get(n)
+        if a["type"] == "scalearea": self._known.pop(n, None)
+        if G.scaled(a):
+            old, sc = a.get("scale"), self.scale_for(n, a)
+            if a["type"] == "duct" and sc and "scale" in a and (old or {}).get("k") != sc["k"]: a["gap"] = (a["gap"]*old["k"] if old else a.get("real") or a["gap"]/72)/sc["k"]   # a duct keeps its real width at any scale
+            a["scale"] = sc
         if a["type"] == "duct" and a["scale"]: a["real"] = a["gap"]*a["scale"]["k"]
-        if a["type"] == "scalebox": a["scale"] = self.scales.get(n) or a["scale"]
+        if a["type"] == "scalebox": a["scale"] = next((q["scale"] for q in self.areas(n) if q["id"] == a.get("area")), None) or not a.get("area") and self.scales.get(n) or a["scale"]
         ap, rect = self._form(G.shapes(a), M); page = self.doc[n]; P = lambda pts: G.nums([v for p in pts for v in G.app(M, p)]); t = a["type"]; st = SUBTYPE.get(t, "Stamp"); when = "D:"+re.sub(r"\D", "", a["at_time"])[:14]
         body = "\n".join(s for s in (a.get("text") or G.measured(a), a.get("note")) if s); col = a.get("color", "#000000")
-        d = f"/Type/Annot/Subtype/{st}/Rect[{G.nums(rect)}]/P {page.xref} 0 R/F {132 if a.get("lock") else 4}/C[{G.nums(G.rgb(col))}]/CA {G.num(a.get('op', 1))}/NM(pm-{a['id']})/T{pdfstr(a.get('author'))}/M({when})/CreationDate({when})/Contents{pdfstr(body)}/AP<</N {ap} 0 R>>"
+        d = f"/Type/Annot/Subtype/{st}/Rect[{G.nums(rect)}]/P {page.xref} 0 R/F {(128 if a.get("lock") else 0)+(4 if t != "scalearea" else 0)}/C[{G.nums(G.rgb(col))}]/CA {G.num(a.get('op', 1))}/NM(pm-{a['id']})/T{pdfstr(a.get('author'))}/M({when})/CreationDate({when})/Contents{pdfstr(body)}/AP<</N {ap} 0 R>>"
         pts = a.get("pts")
         if st == "Line": d += f"/L[{P(pts)}]"+("" if t == "line" else "/LE[/OpenArrow/OpenArrow]" if t == "length" else "/LE[/None/ClosedArrow]")
         if st in ("PolyLine", "Polygon"): d += f"/Vertices[{P(pts)}]"
@@ -275,6 +279,7 @@ class Pdf:
         x = self.doc.get_new_xref(); self.doc.update_object(x, f"<<{d}>>"); holder, refs = self._refs(page); self._set_refs(page, holder, refs.rstrip()[:-1]+f" {x} 0 R]"); return x
 
     def _drop(self, n, xref):
+        if self._is_area(xref): self._known.pop(n, None)
         page = self.doc[n]; holder, refs = self._refs(page); ids = [xref]; t, v = self.doc.xref_get_key(xref, "Popup")
         if t == "xref": ids.append(int(v.split()[0]))
         for i in ids: refs = re.sub(rf"(?<!\d){i} 0 R", "", refs)
@@ -300,12 +305,13 @@ class Pdf:
         m = re.match(r"D:(\d{4})(\d\d)(\d\d)(\d\d)?(\d\d)?", s or ""); return f"{m[1]}-{m[2]}-{m[3]}T{m[4] or '00'}:{m[5] or '00'}:00" if m else ""
 
     def add_mark(self, n, a):
-        with self.change("Add "+NAMES.get(a["type"], "markup").lower()): x = self._write_mark(n, a); m = self._tidy(n, a["type"] == "ref") if a["type"] in LINKED else {}
+        with self.change("Add "+NAMES.get(a["type"], "markup").lower()): x = self._write_mark(n, a); m = self._tidy(n, a["type"] == "ref") if a["type"] in LINKED else self._rescale(n) if a["type"] == "scalearea" else {}
         return m.get(x, x)
     def add_marks(self, items):
         with self.change("Add markup"):
             out = [(n, self._write_mark(n, a)) for n, a in items]; m = {}
             for n in {n for n, a in items if a["type"] in LINKED}: m.update({(n, k): v for k, v in self._tidy(n, any(a["type"] == "ref" for p, a in items if p == n)).items()})
+            [self._rescale(n) for n in {n for n, a in items if a["type"] == "scalearea"}]
         return [m.get(k, k[1]) for k in out]
     def set_marks(self, n, marks, old=None):
         """Write changed marks back. 'other' marks are moved or stretched from old box to new box."""
@@ -315,6 +321,7 @@ class Pdf:
                 if a["type"] in ("other", "picture"): self._stretch(n, a["xref"], old[i]["box"], a["box"], a.get("text")); out.append(a["xref"])
                 else: self._drop(n, a["xref"]); out.append(self._write_mark(n, a))
             if any(a["type"] in LINKED for a in marks): m = self._tidy(n, False, {a["id"]: a for a in old or [] if a.get("id") and a["type"] in CLOUDS}, {a.get("id") for a in marks}); out = [m.get(x, x) for x in out]
+            if any(a["type"] == "scalearea" for a in marks): m = self._rescale(n); out = [m.get(x, x) for x in out]
         return out
     def order_marks(self, n, xrefs, front):
         """Draw these over, or under, every other markup on the page."""
@@ -326,6 +333,7 @@ class Pdf:
         with self.change("Delete markup"):
             for x in xrefs: self._drop(n, x)
             if any(a["type"] == "ref" for a in M): self._tidy(n)
+            if any(a["type"] == "scalearea" and a["xref"] in xrefs for a in M): self._rescale(n)
 
     # ------------------------------------------------------------ clouds, note numbers, the notes box and the scale box
     def _tidy(self, n, make=False, was=None, moved=()):
@@ -373,20 +381,47 @@ class Pdf:
         """Set or clear the scale of pages. Lengths stay as drawn and show new sizes; ducts keep their real width, so they are drawn wider or narrower."""
         with self.change("Set scale"):
             for n in pages:
-                old = self.scales.get(n); M = self.marks(n)
                 if sc: self.scales[n] = sc
                 else: self.scales.pop(n, None)
-                for a in M:
-                    if a["type"] == "duct" and sc: a["gap"] = (a["gap"]*old["k"] if old else a.get("real") or a["gap"]/72)/sc["k"]
-                    if G.scaled(a): self._drop(n, a["xref"]); self._write_mark(n, a)
-                B = [a for a in M if a["type"] == "scalebox"]
+                self._rescale(n); B = [a for a in self.marks(n) if a["type"] == "scalebox" and not a.get("area")]
                 for a in B: self._drop(n, a["xref"])
-                if not sc or not (B or box): continue
-                w, h = self.size(n); k = G.page_k(w, h); p = G.scale_plan(sc, (w, h), k, B[0].get("zoom", 1) if B else 1); a = {"type": "scalebox", "k": k, "color": "#111111", **(B[0] if B else {"author": self.author}), "scale": sc, "paper": [w, h]}
-                if B:  # it stays where it was put; the corner nearest the page's own corner holds still
-                    x, y, ow, oh = a["box"]; a["box"] = list(a["box"]); G.set_size(a, p["w"], p["h"]); nw, nh = a["box"][2:]; a["box"][:2] = [max(0, x+ow-nw) if x+ow/2 > w/2 else x, max(0, y+oh-nh) if y+oh/2 > h/2 else y]
-                else: a["box"] = [*self._clear_spot(n, p["w"], p["h"], k, False), p["w"], p["h"]]
-                self._write_mark(n, a)
+                if sc and (B or box): self._scale_box(n, sc, B[0] if B else None)
+    def _scale_box(self, n, sc, old=None, area=None):
+        """Draw a scale box again, or a new one where there is room."""
+        w, h = self.size(n); k = G.page_k(w, h); p = G.scale_plan(sc, (w, h), k, old.get("zoom", 1) if old else .8 if area else 1); a = {"type": "scalebox", "k": k, "color": "#111111", **(old or {"author": self.author}), "scale": sc, "paper": [w, h]}
+        if area: a["area"] = area["id"]; old or a.update(zoom=.8)
+        if old:  # it stays where it was put; the corner nearest the page's own corner holds still
+            x, y, ow, oh = a["box"]; a["box"] = list(a["box"]); G.set_size(a, p["w"], p["h"]); nw, nh = a["box"][2:]; a["box"][:2] = [max(0, x+ow-nw) if x+ow/2 > w/2 else x, max(0, y+oh-nh) if y+oh/2 > h/2 else y]
+        elif area:  # just under the area, or else just inside it
+            x, y, aw, ah = area["box"]; y1 = y+ah+4*k; a["box"] = [max(0, min(x, w-p["w"]-2)), y1 if y1+p["h"] < h-18*k else max(0, y+ah-p["h"]-4*k), p["w"], p["h"]]
+        else: a["box"] = [*self._clear_spot(n, p["w"], p["h"], k, False), p["w"], p["h"]]
+        self._write_mark(n, a)
+    # parts of a sheet with a scale of their own
+    def _is_area(self, x): return '"scalearea"' in self.doc.xref_get_key(x, "PMData")[1]
+    def areas(self, n):
+        if n not in self._known: self._known[n] = sorted((a for a in self.marks(n) if a["type"] == "scalearea"), key=lambda a: a["box"][2]*a["box"][3]) if any(self._is_area(x) for x, _, _ in self.doc[n].annot_xrefs()) else []
+        return self._known[n]
+    def area_at(self, n, p): return next((a for a in self.areas(n) if 0 <= p[0]-a["box"][0] <= a["box"][2] and 0 <= p[1]-a["box"][1] <= a["box"][3]), None)
+    def scale_at(self, n, p=None):
+        """The scale at a point of a page: that of the smallest area around it, or the page's own."""
+        a = self.area_at(n, p) if p else None; return a["scale"] if a else self.scales.get(n)
+    def scale_for(self, n, a): return self.scale_at(n, a["pts"][0] if a.get("pts") else (a["box"][0]+a["box"][2]/2, a["box"][1]+a["box"][3]/2) if a.get("box") else None)
+    def _rescale(self, n):
+        """After scales or areas changed: write again what now measures differently. -> {old xref: new xref}"""
+        new = {}; A = {a["id"]: a for a in self.areas(n)}
+        for a in self.marks(n):
+            x = a["xref"]
+            if G.scaled(a) and a.get("scale") != self.scale_for(n, a): self._drop(n, x); new[x] = self._write_mark(n, a)
+            elif a["type"] == "scalebox" and a.get("area") and a["area"] not in A: self._drop(n, x)
+            elif a["type"] == "scalebox" and a.get("area") and a["scale"] != A[a["area"]]["scale"]: self._drop(n, x); self._scale_box(n, A[a["area"]]["scale"], a, A[a["area"]])
+        return new
+    def add_area(self, n, box, sc, mark=True):
+        k = G.page_k(*self.size(n)); a = {"type": "scalearea", "id": uuid.uuid4().hex[:12], "box": list(box), "scale": sc, "k": k, "color": "#7b2fbe", "author": self.author}
+        with self.change("Add scale area"):
+            x = self._write_mark(n, a); self._rescale(n)
+            if mark: self._scale_box(n, sc, None, a)
+        return x
+    def set_area(self, n, a, sc): return self.set_marks(n, [{**a, "scale": sc}], [a])
     def _stretch(self, n, xref, old, new, text=None):
         page = self.doc[n]; M = self.M(page); o, w = (G.bbox([G.app(M, p) for p in G.corners(b)]) for b in (old, new)); sx, sy = (w[2]/o[2] if o[2] else 1), (w[3]/o[3] if o[3] else 1)
         for key in ("Rect", "L", "Vertices", "QuadPoints", "InkList", "CL"):

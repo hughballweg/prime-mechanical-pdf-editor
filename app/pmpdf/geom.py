@@ -110,6 +110,8 @@ def fmt_size(pt, sc):
 PLAN = 12/9  # inches a point stands for at 1/8" = 1'-0", used to draw ducts before a scale is set
 
 
+def scale_named(name):
+    s = next((s for s in SCALES if s[0] == name), None); return {"k": s[1], "sys": s[2], "name": s[0]} if s else None
 def gap_for(real, sc):
     """How wide a duct of this many inches is on the page."""
     return real/(sc["k"] if sc else PLAN)
@@ -176,7 +178,7 @@ def measured(a):
     if t == "angle": return f"{turned(a):.1f}".rstrip("0").rstrip(".")+"°"
     if t == "duct": return f"{fmt_len(path_len(a['pts']), sc)}, {wide(a)} wide"
     if t == "notes": return "\n".join([a["title"]]+[f"{r['n']}. {r['t']}" for r in a["rows"]])
-    if t == "scalebox": return scale_words(a["scale"])
+    if t in ("scalebox", "scalearea"): return scale_words(a["scale"])
     if not a.get("cad"): return ""
     if t in ("line", "polyline"): return fmt_len(path_len(a["pts"]), sc)
     if t == "polygon": return f"{fmt_len(path_len(a['pts']+a['pts'][:1]), sc)} around, {fmt_area(poly_area(a['pts']), sc)}"
@@ -290,6 +292,13 @@ def resize_box(a, i, nb):
     if i in (0, 6, 7): a["box"][0] = x+w-a["box"][2]
     if i in (0, 1, 2): a["box"][1] = y+h-a["box"][3]
     return a
+
+
+def area_tag(a):
+    """The small name plate in the corner of a scale area: its box and the size of its words."""
+    s = 7*a.get("k", 1); t = scale_words(a["scale"]); w = text_w(t, s, "sansB")+s*1.2; f = min(1, a["box"][2]/w); return (a["box"][0], a["box"][1], w*f, s*1.8*f), s*f, t
+def area_shapes(a):
+    c, lw = a.get("color", "#7b2fbe"), .9*a.get("k", 1); b, s, t = area_tag(a); return [{"d": poly(corners(a["box"]), True), "stroke": c, "w": lw, "dash": [lw*7, lw*4]}, {"d": poly(corners(b), True), "fill": c, "fop": 1}, {"text": t, "x": b[0]+s*.6, "y": b[1]+s*1.24, "size": s, "font": "sansB", "color": "#ffffff"}]
 
 
 def scale_shapes(a):
@@ -513,6 +522,7 @@ def drawn(a):
         return out+[{"g": m, "items": items}]
     if t == "ref": m, W, H = frame(a); return [{"g": m, "items": numbered(a["text"], 0, 0, W, c, max(.8, W*.055))}]
     if t == "scalebox": return scale_shapes(a)
+    if t == "scalearea": return area_shapes(a)
     if t == "notes":
         m, W, H = frame(a); s = a["size"]; it = [{"d": poly(corners((0, 0, W, H)), True), "stroke": c, "w": max(.6, s*.08), "fill": "#ffffff", "fop": 1}]
         for i, x, y, w_, h_, L in notes_plan(a)[0]:

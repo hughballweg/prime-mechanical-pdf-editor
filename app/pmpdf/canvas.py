@@ -12,7 +12,7 @@ GAP, PADV, TILE, UNIT = 18, 24, 512, 96/72
 TOP, BOTTOM = 62, 78  # room for the bars that float over the page
 CLOUDY = ("cloud", "cloudcall", "cloudref")
 WORDY = ("text", "addtext", "callout", "edit")   # with these, a click on a text box changes its words
-DRAG = {"rect", "ellipse", "cloud", "cloudcall", "cloudref", "text", "callout", "line", "arrow", "pen", "redact", "crop", "linkbox", "snap", "zoombox", "check", "cross", "dot", "eraser", "addtext"} | {f"f:{k}" for k in ("text", "check", "radio", "combo", "list", "button", "date", "sign")}
+DRAG = {"scalearea", "rect", "ellipse", "cloud", "cloudcall", "cloudref", "text", "callout", "line", "arrow", "pen", "redact", "crop", "linkbox", "snap", "zoombox", "check", "cross", "dot", "eraser", "addtext"} | {f"f:{k}" for k in ("text", "check", "radio", "combo", "list", "button", "date", "sign")}
 CLICKS = {"polyline", "polygon", "polycloud", "perimeter", "area", "count"}
 # tools that draw to scale: what they make, and how many points they take (0 = as many as you like)
 CAD = {"length": ("length", 2), "cad:line": ("line", 2), "cad:poly": ("polyline", 0), "cad:rect": ("rect", 2), "cad:circle": ("ellipse", 2), "cad:arc": ("arc", 3), "cad:duct": ("duct", 0), "cad:angle": ("angle", 3)}
@@ -244,14 +244,14 @@ class View(QAbstractScrollArea):
     def k(self, n): return G.page_k(*self.pdf.size(n))
     def new(self, a, n):
         o = self.app.style("cad" if a.get("cad") else a["type"]); k = self.k(n); a = dict(a); a.setdefault("color", o["color"]); a.setdefault("op", o["op"]); a.setdefault("k", k); a["author"] = self.app.author()
-        if a["type"] not in ("text", "stamp", "check", "cross", "dot", "ink", "note", "count", "ref", "notes", "scalebox") and "quads" not in a: a.setdefault("width", o["width"]*max(1, k*.8))
+        if a["type"] not in ("text", "stamp", "check", "cross", "dot", "ink", "note", "count", "ref", "notes", "scalebox", "scalearea") and "quads" not in a: a.setdefault("width", o["width"]*max(1, k*.8))
         if o.get("fill") and a["type"] in ("rect", "ellipse", "cloud", "polygon", "polycloud", "duct", "text", "callout"):
             if "fill" not in a: a["fill"] = o["fill"]; a["fop"] = o["fop"]; [a.update({q: o[q]}) for q in ("hatch", "bare") if o.get(q) and a["type"] not in ("text", "callout")]
         if o.get("round") and a["type"] == "rect": a.setdefault("round", o["round"])
         if o.get("ends") and a["type"] in ("line", "polyline"): a.setdefault("ends", o["ends"])
         if a["type"] in ("text", "callout"): a.setdefault("size", o["size"]*k); a.setdefault("text", ""); [a.setdefault(q, o[q]) for q in ("font", "bold", "ital") if o.get(q)]
         if o.get("dash") and a["type"] != "length": a.setdefault("dash", o["dash"])
-        if G.scaled(a): a["scale"] = self.pdf.scales.get(n); a["size"] = o["size"]*.92*k
+        if G.scaled(a): a["scale"] = self.pdf.scale_for(n, a); a["size"] = o["size"]*.92*k
         if a.get("cad") or a["type"] == "length": a["dim"] = o.get("dim", "above")
         return a
     def snap(self, a, b):
@@ -259,7 +259,10 @@ class View(QAbstractScrollArea):
         if not QApplication.keyboardModifiers() & Qt.ShiftModifier: return (b[0], b[1])
         t = round(math.atan2(b[1]-a[1], b[0]-a[0])/(math.pi/4))*(math.pi/4); d = G.dist(a, b); return (a[0]+d*math.cos(t), a[1]+d*math.sin(t))
     # ------------------------------------------------------------ drawing to scale
-    def inch(self, n): sc = self.pdf.scales.get(n); return sc["k"] if sc else 1/72
+    def sc(self, n):
+        """The scale where something is being drawn: where it starts, or else under the pointer."""
+        P = self.cp if self.cp and self.cp_page == n else self.pts if self.pts and self.pts_page == n else None; h = None if P or not self.pdf.areas(n) else self.at(self.mouse, n); return self.pdf.scale_at(n, P[0] if P else h and h[1:])
+    def inch(self, n): sc = self.sc(n); return sc["k"] if sc else 1/72
     def maps(self, n):
         """What there is to lock onto: the page's own lines and everything drawn on it."""
         key = self.pdf.linework(n)
@@ -284,7 +287,7 @@ class View(QAbstractScrollArea):
             if hit: self.spot = hit[:2]; return hit[1]
             if self.app.cfg.get("grid"): g = self.grid_step(n); return (min(W, round(p[0]/g)*g), min(H, round(p[1]/g)*g))
         if not on or not last: return tuple(p)
-        if kind == "rect": g = max(1, G.grain(self.pdf.scales.get(n)))*u if self.inch(n) > .3 else u/4; return tuple(a+round((b-a)/g)*g for a, b in zip(last, p))
+        if kind == "rect": g = max(1, G.grain(self.sc(n)))*u if self.inch(n) > .3 else u/4; return tuple(a+round((b-a)/g)*g for a, b in zip(last, p))
         if kind == "line":
             t = math.degrees(math.atan2(p[1]-last[1], p[0]-last[0])); near = round(t/45)*45
             if abs(t-near) < 2.5: d = G.dist(last, p); c, s = round(math.cos(math.radians(near)), 12), round(math.sin(math.radians(near)), 12); p = (last[0]+d*c, last[1]+d*s)
@@ -292,21 +295,21 @@ class View(QAbstractScrollArea):
     def even(self, last, p, n):
         """Round the length to a whole inch, or a quarter inch on detail scales."""
         d = G.dist(last, p); g = (1 if self.inch(n) > .3 else .25)/self.inch(n)
-        if (self.pdf.scales.get(n) or {}).get("sys") == "m": g = (10 if self.inch(n) > .3 else 1)/25.4/self.inch(n)
+        if (self.sc(n) or {}).get("sys") == "m": g = (10 if self.inch(n) > .3 else 1)/25.4/self.inch(n)
         return tuple(p) if d < g/2 else (last[0]+(p[0]-last[0])*round(d/g)*g/d, last[1]+(p[1]-last[1])*round(d/g)*g/d)
     def grid_step(self, n):
-        sc = self.pdf.scales.get(n); L = [v/25.4 for v in (1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000)] if sc and sc["sys"] == "m" else (.25, .5, 1, 3, 6, 12, 24, 60, 120, 240, 600, 1200, 6000)
+        sc = self.sc(n); L = [v/25.4 for v in (1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000)] if sc and sc["sys"] == "m" else (.25, .5, 1, 3, 6, 12, 24, 60, 120, 240, 600, 1200, 6000)
         return next((v/self.inch(n) for v in L if v/self.inch(n)*self.z*UNIT >= 13), 72)
     def grid_paint(self, q, n, r, vis):
         g = self.grid_step(n)*self.z*UNIT; q.save(); q.setRenderHint(QPainter.Antialiasing, False)
         for big in (0, 1):
-            c = QColor(SEL); c.setAlpha(70 if big else 26); q.setPen(QPen(c, 1)); i0, i1 = int((vis.left()-r.x())/g), int((vis.right()-r.x())/g)+1; j0, j1 = int((vis.top()-r.y())/g), int((vis.bottom()-r.y())/g)+1; B = 10 if (self.pdf.scales.get(n) or {}).get("sys") == "m" else 4
+            c = QColor(SEL); c.setAlpha(70 if big else 26); q.setPen(QPen(c, 1)); i0, i1 = int((vis.left()-r.x())/g), int((vis.right()-r.x())/g)+1; j0, j1 = int((vis.top()-r.y())/g), int((vis.bottom()-r.y())/g)+1; B = 10 if (self.sc(n) or {}).get("sys") == "m" else 4
             for i in range(i0, i1+1): (i % B == 0) == bool(big) and q.drawLine(QPointF(r.x()+i*g, vis.top()), QPointF(r.x()+i*g, vis.bottom()))
             for j in range(j0, j1+1): (j % B == 0) == bool(big) and q.drawLine(QPointF(vis.left(), r.y()+j*g), QPointF(vis.right(), r.y()+j*g))
         q.restore()
     def cad_live(self):
         """The points so far, with the one under the pointer. A typed size wins over the mouse."""
-        n = self.cp_page; P = self.cp; m = self.at(self.mouse, n)[1:]; last = P[-1]; T = self.tool; kind = "rect" if T == "cad:rect" else "free" if T == "cad:arc" and len(P) == 2 else "line"; p = self.aim(n, m, last, kind); v = G.parse_sizes(self.typed, self.pdf.scales.get(n)) if self.typed else []
+        n = self.cp_page; P = self.cp; m = self.at(self.mouse, n)[1:]; last = P[-1]; T = self.tool; kind = "rect" if T == "cad:rect" else "free" if T == "cad:arc" and len(P) == 2 else "line"; p = self.aim(n, m, last, kind); v = G.parse_sizes(self.typed, self.sc(n)) if self.typed else []
         if v and T == "cad:rect":
             w, h = v[0], v[1] if len(v) > 1 else abs(p[1]-last[1]); p = (last[0]+math.copysign(w, m[0]-last[0]), last[1]+math.copysign(h, m[1]-last[1]))
         elif v and kind == "line": d = G.dist(last, p); L = v[0]/2 if T == "cad:circle" else v[0]; p = (last[0]+(p[0]-last[0])/d*L, last[1]+(p[1]-last[1])/d*L) if d > 1e-6 else (last[0]+L, last[1])
@@ -316,7 +319,7 @@ class View(QAbstractScrollArea):
         t = CAD[self.tool][0]; n = self.cp_page; a = {"type": t, "pts": P} if t == "length" else {"type": t, "pts": P, "cad": 1}
         if t == "rect": a = {"type": t, "box": box2(P[0], P[1]), "cad": 1}
         if t == "ellipse": d = G.dist(P[0], P[1]); a = {"type": t, "box": [P[0][0]-d, P[0][1]-d, 2*d, 2*d], "cad": 1}
-        if t == "duct": a["real"] = self.app.duct_width(); a["gap"] = G.gap_for(a["real"], self.pdf.scales.get(n))
+        if t == "duct": a["real"] = self.app.duct_width(); a["gap"] = G.gap_for(a["real"], self.sc(n))
         if t in ("arc", "angle") and len(P) < 3: a["type"] = "line"
         if t == "polyline" and len(P) > 3 and G.dist(P[0], P[-1]) < .01: a.update(type="polygon", pts=P[:-1])
         return self.new(a, n)
@@ -326,7 +329,7 @@ class View(QAbstractScrollArea):
             P = self.cad_live(); a = self.cad_mark(P)
             if G.dist(P[-1], P[-2]) > 1e-6: art(a)
             for p in self.cp: self.knob(q, at(p))
-            sc = self.pdf.scales.get(n); d = G.dist(P[-2], P[-1]); t = self.tool; text = G.measured(a) if t in ("cad:rect", "cad:circle", "cad:arc", "cad:angle") and G.measured(a) else G.fmt_len(d, sc)
+            sc = self.sc(n); d = G.dist(P[-2], P[-1]); t = self.tool; text = G.measured(a) if t in ("cad:rect", "cad:circle", "cad:arc", "cad:angle") and G.measured(a) else G.fmt_len(d, sc)
             if t not in ("cad:rect", "cad:circle", "cad:angle") and len(P) == 2 or t in ("cad:poly", "cad:duct"): text += f"   {-math.degrees(math.atan2(P[-1][1]-P[-2][1], P[-1][0]-P[-2][0])) % 360:.0f}°"
             if self.typed: text = "Size  "+self.typed+"▏"
         elif on and on[0] == n and not self.pts and not self.drag: self.aim(n, on[1:])
@@ -352,7 +355,7 @@ class View(QAbstractScrollArea):
         P, self.cp, self.typed, n = self.cp, [], "", self.cp_page
         if len(P) < 2 or CAD[self.tool][1] and len(P) < CAD[self.tool][1]: self.viewport().update(); return
         self.cp = P; a = self.cad_mark(P); self.cp = []
-        if self.calib and self.tool == "length": self.asked.emit("calibrate", (n, G.path_len(P))); return
+        if self.calib and self.tool == "length": self.asked.emit("calibrate", (n, G.path_len(P), P[0])); return
         if self.tool == "length": self.add(a, n)
         else: self.pdf.add_mark(n, a)
         self.viewport().update()
@@ -362,7 +365,7 @@ class View(QAbstractScrollArea):
         if not self.cp: return False
         if k in (Qt.Key_Return, Qt.Key_Enter):
             if self.typed:
-                if not G.parse_sizes(self.typed, self.pdf.scales.get(self.cp_page)): self.note.emit("Type a size such as 12' 6\", 30\" or 10' x 8'."); return True
+                if not G.parse_sizes(self.typed, self.sc(self.cp_page)): self.note.emit("Type a size such as 12' 6\", 30\" or 10' x 8'."); return True
                 h = self.at(self.mouse, self.cp_page); self.cad_point(*h)
             else: self.cad_finish()
         elif k == Qt.Key_Escape: self.typed, self.cp = ("", self.cp) if self.typed else ("", [])
@@ -378,7 +381,7 @@ class View(QAbstractScrollArea):
         if t not in ("fields", "object"): self.fsel = None
         if t != "object": self.ob = None
         self.picked.emit(); self.cursor(); self.viewport().update()
-        if t in CAD and not self.calib and self.cur not in self.pdf.scales and not self.asked_scale: self.asked_scale = True; self.asked.emit("firstscale", self.cur)
+        if t in CAD and not self.calib and self.cur not in self.pdf.scales and not self.pdf.areas(self.cur) and not self.asked_scale: self.asked_scale = True; self.asked.emit("firstscale", self.cur)
     def cursor(self, p=None):
         t = self.tool; c = Qt.ArrowCursor if t in ("select", "fields", "object") else Qt.OpenHandCursor if t == "hand" else Qt.IBeamCursor if t in TEXTY or t in ("edit", "addtext") else Qt.CrossCursor
         if p is not None and t in ("select", "hand", "fields", "object"):
@@ -420,6 +423,7 @@ class View(QAbstractScrollArea):
             if ty == "pen" and not any(near_path(p, s, t+a.get("width", 1)) for s in a["strokes"]): continue
             if ty in ("rect", "ellipse", "cloud") and not a.get("fill") and G_in([b[0]+t*2, b[1]+t*2, b[2]-4*t, b[3]-4*t], *p): continue
             if ty in ("polygon", "polycloud") and not a.get("fill") and not near_path(p, a["pts"]+a["pts"][:1], t+6*a.get("k", 1)): continue
+            if ty == "scalearea" and not G_in(G.area_tag(a)[0], *p) and G_in([b[0]+t, b[1]+t, b[2]-2*t, b[3]-2*t], *p): continue
             if ty == "count" and not any(G.dist(p, c) < 11*a.get("k", 1) for c in a["pts"]): continue
             if ty == "callout" and not G_in(a["box"], *p) and not near_path(p, [(a["box"][0]+a["box"][2]/2, a["box"][1]+a["box"][3]/2), a["tip"]], t+3): continue
             return a
@@ -758,7 +762,7 @@ class View(QAbstractScrollArea):
         while len(P) > 1 and G.dist(P[-1], P[-2])*self.z < 2: P.pop()
         if P and not drop and len(P) >= need:
             n = self.pts_page
-            if t in ("perimeter", "area") and n not in self.pdf.scales: self.asked.emit("scale", n)
+            if t in ("perimeter", "area") and not self.pdf.scale_at(n, P[0]): self.asked.emit("scale", n)
             self.add(self.new({"type": t, "pts": P}, n), n)
         self.viewport().update()
     def mouseDoubleClickEvent(self, e):
@@ -782,7 +786,7 @@ class View(QAbstractScrollArea):
             elif a and a["type"] == "ref": self.pick([a["xref"]], h[0]); self.edit_ref(h[0], copy.deepcopy(a))
             elif a and a["type"] == "notes":
                 y = G.app(G.inv(G.frame(a)[0]), h[1:])[1]; P = G.notes_plan(a)[0]; self.edit_notes(h[0], a, min(P, key=lambda p: 0 if p[2] <= y <= p[2]+p[4] else min(abs(y-p[2]), abs(y-p[2]-p[4])))[0])
-            elif a and a["type"] == "scalebox": self.asked.emit("rescale", h[0])
+            elif a and a["type"] in ("scalebox", "scalearea"): self.asked.emit("rescale", (h[0], a))
             elif a: self.asked.emit("size" if a.get("cad") and a["type"] != "angle" or a["type"] == "length" else "comment", (h[0], a))
             else:
                 w = self.word_at(h)
