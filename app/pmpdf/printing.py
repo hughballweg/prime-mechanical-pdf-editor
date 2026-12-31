@@ -5,7 +5,7 @@ from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QColor, QImage, QPageLayout, QPageSize, QPainter, QPen
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrinterInfo
 from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QProgressDialog, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget
-from . import layers
+from . import fit, layers
 from .icons import icon
 from .look import face
 from .theme import C
@@ -50,9 +50,9 @@ class PrintBox(QDialog):
         c = QHBoxLayout(); c.setSpacing(8); self.col, self.gray = QPushButton("Color", objectName="seg"), QPushButton("Black and white", objectName="seg"); grp = QButtonGroup(self)
         for b in (self.col, self.gray): b.setCheckable(True); b.setAutoDefault(False); grp.addButton(b); c.addWidget(b, 1); b.toggled.connect(self.show_)
         self.col.setChecked(True); g.addRow("Ink", c); self.marks = QCheckBox("Print comments and markups"); self.marks.setChecked(True); g.addRow("", self.marks)
-        self.lay = combo([("As they show now", "now"), ("All layers", "all"), ("Choose layers", "some")]); self.llist = QListWidget(); self.llist.setMaximumHeight(min(170, 34*len(self.L)+10)); self.llist.setSelectionMode(QListWidget.NoSelection)
+        self.lay = combo([("As they show now", "now"), ("All layers", "all"), ("Choose layers", "some")]); self.llist = QListWidget(); self.llist.setFixedHeight(min(150, 34*len(self.L)+10)); self.llist.setSelectionMode(QListWidget.NoSelection)
         for name, on, out in self.L: i = QListWidgetItem(name); i.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled); i.setCheckState(Qt.Checked if on and out else Qt.Unchecked); self.llist.addItem(i)
-        if self.L: g.addRow("Layers", self.lay); g.addRow("", self.llist); self.llist.hide(); self.lay.currentIndexChanged.connect(lambda _: (self.llist.setVisible(self.lay.currentData() == "some"), self.show_())); self.llist.itemChanged.connect(self.show_)
+        if self.L: g.addRow("Layers", self.lay); g.addRow("", self.llist); self.llist.hide(); self.lay.currentIndexChanged.connect(lambda _: (self.llist.setVisible(self.lay.currentData() == "some"), self.show_(), self.isVisible() and (self.layout().activate(), self.resize(self.width(), max(self.height(), self.layout().totalMinimumSize().height())), fit.popup(self)))); self.llist.itemChanged.connect(self.show_)
         r.addStretch()
         bb = QDialogButtonBox(); self.ok = bb.addButton("Print", QDialogButtonBox.AcceptRole); self.ok.setObjectName("primary"); self.ok.setDefault(True); bb.addButton("Cancel", QDialogButtonBox.RejectRole); bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); r.addWidget(bb)
         self.printer.currentIndexChanged.connect(self.set_printer); self.pages.textEdited.connect(lambda: self.which.setCurrentIndex(2)); self.pages.textChanged.connect(self.reset)
