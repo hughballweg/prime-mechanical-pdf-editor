@@ -1,5 +1,12 @@
 # What's new
 
+## 1.15.0
+
+- Sheet names, on the Pages tab: reads the sheet numbers and names from the title blocks of a plan set, such as M101 Mechanical plan. Check them beside a picture of each sheet and correct any of them.
+- Mentions of other sheets, such as See M501, become clickable. They get a thin blue line on screen, and Back or Alt+Left returns you to where you were.
+- Type a sheet number such as M101 in the page box to go there. The numbers also show in the Pages sidebar and stay with their page when you move it or put it in another file.
+- If a title block is unusual, drag a box around its number once, and the same place is read on every sheet.
+
 ## 1.14.0
 
 - More than one scale on a sheet: choose Scale area on the Draw tab, drag a box around a detail or enlarged plan, and pick its scale. What you draw in it measures at that scale.

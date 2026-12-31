@@ -1,7 +1,7 @@
 """One open PDF: reading it, changing it, undoing and saving. All page changes happen here."""
 import contextlib, datetime, json, math, os, re, sys, tempfile, uuid
 import fitz
-from . import fonts, forms, geom as G, layers, objects
+from . import fonts, forms, geom as G, layers, objects, sheets
 
 fitz.TOOLS.mupdf_display_errors(False)
 SUBTYPE = {"pen": "Ink", "line": "Line", "arrow": "Line", "length": "Line", "polyline": "PolyLine", "arc": "PolyLine", "angle": "PolyLine", "duct": "PolyLine", "perimeter": "PolyLine", "polygon": "Polygon", "polycloud": "Polygon", "area": "Polygon", "rect": "Square", "cloud": "Square", "ellipse": "Circle", "text": "FreeText", "callout": "FreeText", "note": "Text", "highlight": "Highlight", "underline": "Underline", "strike": "StrikeOut", "squiggly": "Squiggly", "redact": "Square"}
@@ -119,7 +119,7 @@ class Pdf:
     # ------------------------------------------------------------ saving
     def data(self, password=None, owner=None, perm=None, garbage=3):
         self.doc.xref_set_key(self.doc.pdf_catalog(), "PMScales", pdfstr(json.dumps(self.scales)) if self.scales else "null")
-        pw = password if password is not None else self.new_pw if self.new_pw is not None else self.keep_pw
+        sheets.label(self.doc); pw = password if password is not None else self.new_pw if self.new_pw is not None else self.keep_pw
         kw = dict(garbage=garbage, deflate=True, use_objstms=1)
         if pw or owner: kw.update(encryption=fitz.PDF_ENCRYPT_AES_256, user_pw=pw or "", owner_pw=owner or uuid.uuid4().hex, permissions=-1 if perm is None else perm)
         else: kw["encryption"] = fitz.PDF_ENCRYPT_NONE
@@ -921,9 +921,36 @@ class Pdf:
                 if o["name"] in self.field_names(): o["name"] = self.free_name(o["name"])
                 self._add_field(n, o)
 
+    # ------------------------------------------------------------ sheet numbers and names
+    def sheet(self, n):
+        """(number, name) of a page"""
+        if not isinstance(self._known.get("sheets"), dict): self._known["sheets"] = {}
+        k = self._known["sheets"]
+        if n not in k: k[n] = sheets.get(self.doc, n)
+        return k[n]
+    def sheet_at(self, text):
+        """The page with this sheet number, typed any way: M102, m-102."""
+        s = sheets.same(text); return next((n for n in range(len(self)) if s and sheets.same(self.sheet(n)[0]) == s), None)
+    def name_sheets(self, names, toc=False, link=False):
+        """names: [(number, name)] for every page. Returns how many links were made."""
+        c = 0
+        with self.change("Name sheets"):
+            sheets.settle(self.doc); sheets.forget(self.doc); [sheets.put(self.doc, n, no.strip(), name.strip()) for n, (no, name) in enumerate(names)]; sheets.label(self.doc)
+            if toc: self.doc.set_toc([[1, " ".join(q for q in (no, name) if q) or f"Page {n+1}", n+1] for n, (no, name) in enumerate(names)])
+            if link:
+                sheets.unlink(self.doc); known = {}
+                for n, (no, _) in enumerate(names): no and known.setdefault(sheets.same(no), n)
+                for n in range(len(self)):
+                    p = self.doc[n]; have = [self.base_box(p, l["from"]) for l in p.get_links()]; was = {q[0] for q in p.annot_xrefs()}
+                    for b, to in sheets.refer(self.words(n), known, n):
+                        if any(abs(b[0]-h[0]) < b[2]*.5 and abs(b[1]-h[1]) < b[3]*.5 for h in have): continue
+                        p.insert_link({"kind": fitz.LINK_GOTO, "from": self.mu_rect(p, b), "page": to, "to": fitz.Point(0, 0)}); c += 1
+                    for q in self.doc[n].annot_xrefs(): q[0] in was or self.doc.xref_set_key(q[0], "PMSheetLink", "true")
+        return c
+
     # ------------------------------------------------------------ links, attachments, bookmarks, OCR layer, size
     def links(self, n):
-        page = self.doc[n]; return [{**l, "box": self.base_box(page, l["from"])} for l in page.get_links()]
+        page = self.doc[n]; return [{**l, "box": self.base_box(page, l["from"]), "sheet": bool(l.get("xref")) and self.doc.xref_get_key(l["xref"], "PMSheetLink")[0] != "null"} for l in page.get_links()]
     def add_link(self, n, box, uri=None, page_to=None):
         with self.change("Add link"): p = self.doc[n]; p.insert_link({"kind": fitz.LINK_URI, "from": self.mu_rect(p, box), "uri": uri} if uri else {"kind": fitz.LINK_GOTO, "from": self.mu_rect(p, box), "page": page_to, "to": fitz.Point(0, 0)})
     def set_toc(self, toc, what="Edit bookmarks"):

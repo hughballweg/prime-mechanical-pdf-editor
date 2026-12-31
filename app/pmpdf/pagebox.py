@@ -4,6 +4,7 @@ import fitz
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractScrollArea, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QSpinBox, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
+from . import sheets
 from .dialogs import OrderBox
 from .icons import icon
 from .look import face
@@ -44,20 +45,29 @@ class Source:
 
 class Card:
     """One page in the large picture."""
-    def __init__(self, src, n, title="", turn=0, bare=False): self.src, self.n, self.title, self.turn, self.bare = src, n, title, turn, bare
+    def __init__(self, src, n, title="", turn=0, bare=False, mark=None): self.src, self.n, self.title, self.turn, self.bare, self.mark = src, n, title, turn, bare, mark
 
 
 class Big(QWidget):
     """The large picture. A click looks closer, and moving the mouse then moves over the page."""
     CLOSER = 3
-    stepped = Signal(int)
-    def __init__(self): super().__init__(); self.setMinimumSize(360, 270); self.setMouseTracking(True); self.cards = []; self.empty = ""; self.close_up = False; self.eye = (.5, .5); self.setCursor(Qt.PointingHandCursor); self.setAccessibleName("Page preview")
+    stepped = Signal(int); boxed = Signal(list)
+    def __init__(self): super().__init__(); self.picking = False; self.corner = self.now = None; self.at = QRectF(); self.k = 1; self.setMinimumSize(360, 270); self.setMouseTracking(True); self.cards = []; self.empty = ""; self.close_up = False; self.eye = (.5, .5); self.setCursor(Qt.PointingHandCursor); self.setAccessibleName("Page preview")
     def show_cards(self, cards, empty=""): self.cards, self.empty = cards, empty; self.close_up = self.close_up and bool(cards); self.update()
     def wheelEvent(self, e): d = e.angleDelta().y(); d and self.stepped.emit(-1 if d > 0 else 1); e.accept()
     def mousePressEvent(self, e):
+        if self.picking and e.button() == Qt.LeftButton and self.cards: self.corner = self.now = e.position(); return
         if e.button() == Qt.LeftButton and self.cards: self.close_up = not self.close_up; self.look(e.position()); self.update()
     def mouseMoveEvent(self, e):
-        if self.close_up: self.look(e.position()); self.update()
+        if self.corner is not None: self.now = e.position(); self.update()
+        elif self.close_up: self.look(e.position()); self.update()
+    def mouseReleaseEvent(self, e):
+        if self.corner is None: return
+        r = QRectF(self.corner, e.position()).normalized().intersected(self.at); self.corner = None; self.update()
+        if r.width() > 4 and r.height() > 4: self.pick(False); self.boxed.emit([(r.x()-self.at.x())/self.k, (r.y()-self.at.y())/self.k, r.width()/self.k, r.height()/self.k])
+    def pick(self, on):
+        """The next drag marks a place on the page."""
+        self.picking = on; self.close_up = False; self.setCursor(Qt.CrossCursor if on else Qt.PointingHandCursor); self.update()
     def look(self, p): w = self.width()/max(1, len(self.cards)); self.eye = (min(1, max(0, ((p.x() % w)/w-.12)/.76)), min(1, max(0, (p.y()/self.height()-.12)/.76)))
     def paintEvent(self, e):
         q = QPainter(self); q.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform); all_ = QRectF(self.rect()); q.setPen(Qt.NoPen); q.setBrush(QColor(C["soft"])); q.drawRoundedRect(all_, 12, 12)
@@ -68,7 +78,9 @@ class Big(QWidget):
             if self.close_up: k *= self.CLOSER
             w, h = W*k, H*k; x = a.x()+(a.width()-w)/2 if w <= a.width() else a.x()+20-(w+40-a.width())*self.eye[0]; y = a.y()+(a.height()-h)/2 if h <= a.height() else a.y()+20-(h+40-a.height())*self.eye[1]; R = QRectF(x, y, w, h); q.save(); q.setClipRect(a, Qt.IntersectClip); q.setPen(Qt.NoPen)
             for j in range(8, 0, -1): q.setBrush(QColor(24, 34, 66, 7)); q.drawRoundedRect(R.adjusted(-j, -j+3, j, j+3), j, j)
-            q.setBrush(Qt.white); q.drawRect(R); q.drawImage(R, c.src.picture(c.n, k*d, c.turn, c.bare)); q.restore()
+            q.setBrush(Qt.white); q.drawRect(R); q.drawImage(R, c.src.picture(c.n, k*d, c.turn, c.bare)); self.at, self.k = R, k
+            if c.mark: b = c.mark; f = QColor(C["accent"]); f.setAlpha(45); q.setBrush(f); q.setPen(QPen(QColor(C["accent"]), 2)); q.drawRoundedRect(QRectF(R.x()+b[0]*k, R.y()+b[1]*k, b[2]*k, b[3]*k).adjusted(-4, -4, 4, 4), 4, 4)
+            q.restore()
             if c.title: q.setPen(QColor(C["dim"])); q.setFont(face(14, 600)); r = QRectF(i*cw+12, 8, cw-24, 24); q.drawText(r, Qt.AlignCenter, q.fontMetrics().elidedText(c.title, Qt.ElideMiddle, int(r.width())))
 
 
@@ -308,6 +320,51 @@ class SplitBox(PageBox):
         L = [f.lower() for f, _ in self.files()]; return "Two files have the same name." if len(set(L)) < len(L) else ""
     def summary(self): return "Tick each page below that should start a new file." if self.v("h") == "s" and len(self.starts) == 1 else f"Makes {many(len(self.parts()), 'file')}."
     def result_(self): return {**super().result_(), "files": self.files()}
+
+
+class SheetBox(PageBox):
+    title, ok, hint = "Sheet numbers and names", "Name the sheets", "Read from the title blocks. Double-click anything to correct it."
+    def __init__(self, win, src, ranges, cur, words, had): self.words = words; self.had = had; self.own = {}; self.spot_ = None; self.found = sheets.find(words); super().__init__(win, src, ranges, (), cur)
+    def build(self):
+        t = self.list = QTreeWidget(); t.setColumnCount(3); t.setHeaderLabels(["Page", "Number", "Name"]); t.setRootIsDecorated(False); t.setUniformRowHeights(True); h = t.header(); h.setStretchLastSection(True); h.setFixedHeight(30); h.setSectionResizeMode(0, QHeaderView.ResizeToContents); h.setSectionResizeMode(1, QHeaderView.Interactive); h.resizeSection(1, 92); t.setMinimumHeight(170); t.setEditTriggers(QTreeWidget.NoEditTriggers); self.more.addWidget(t, 1)
+        for n in range(len(self.src)): it = QTreeWidgetItem([str(n+1), "", ""]); it.setFlags(it.flags() | Qt.ItemIsEditable); t.addTopLevelItem(it)
+        t.currentItemChanged.connect(lambda it, _: it and self.live and self.look_at(t.indexOfTopLevelItem(it))); t.itemDoubleClicked.connect(lambda it, c: c and t.editItem(it, c)); t.itemChanged.connect(self.typed)
+        b = self.b_spot = QToolButton(objectName="choose"); b.setText("Show where the number is"); b.setCheckable(True); b.setToolTip("Drag a box around the sheet number on the large picture. The same place is then read on every sheet."); b.toggled.connect(self.view.big.pick); self.view.big.boxed.connect(self.pointed); self.more.addWidget(b)
+        l = QCheckBox("Make mentions of other sheets clickable"); l.setChecked(True); l.setToolTip("A click on words such as See M501 then goes to that sheet"); self.ws["l"] = l; c = QCheckBox("Make a bookmark for each sheet"); c.setChecked(not self.src.doc.get_toc()); self.src.doc.get_toc() and c.setToolTip("This replaces the bookmarks the file has now"); self.ws["b"] = c; self.more.addWidget(l); self.more.addWidget(c); c.toggled.connect(self.refresh)
+    def names(self):
+        """[(number, name)] for every page: what was typed, else what was read, else what the file had."""
+        out = []
+        for n in range(len(self.src)): f = self.found[n]; q = (f[0], f[1] or (self.had[n][1] if self.had[n][0] == f[0] else "")) if f else self.had[n]; o = self.own.get(n, {}); out.append((o.get(1, q[0]), o.get(2, q[1])))
+        return out
+    def typed(self, it, c):
+        if not self.live or not c: return
+        n = self.list.indexOfTopLevelItem(it); self.own.setdefault(n, {})[c] = it.text(c).strip(); self.refresh()
+    def pointed(self, b):
+        """The same place on every sheet, measured from the corner nearest to it, so sheets of other sizes work too."""
+        self.b_spot.setChecked(False); n = self.steps()[self.view.at]; W, H = self.src.size(n); right, low = b[0]+b[2]/2 > W/2, b[1]+b[3]/2 > H/2; hit = 0
+        for i, (words, w, h) in enumerate(self.words):
+            k = min(w/W, h/H); k = 1 if .8 < k < 1.25 else k; q = [w-(W-b[0])*k if right else b[0]*k, h-(H-b[1])*k if low else b[1]*k, b[2]*k, b[3]*k]; no = sheets.read_box(words, q)
+            if no: self.found[i] = (no, sheets.title(words, q, w, h), q); self.own.pop(i, None); hit += 1
+        self.refresh()
+        if not hit: self.note.setText("There are no words in that box. If these are scans, run OCR on the Convert tab first."); self.note.setStyleSheet("color:#c43a22")
+    def arrange(self):
+        for n, (no, name) in enumerate(self.names()): it = self.list.topLevelItem(n); it.setText(1, no); it.setText(2, name); it.setToolTip(2, name)
+    def twice(self):
+        seen, bad = {}, []
+        for no, _ in self.names(): k = sheets.same(no); k and (seen.get(k) and no not in bad and bad.append(no), seen.update({k: 1}))
+        return bad
+    def problem(self): return "" if any(no for no, _ in self.names()) else ("These pages have no words to read. Run OCR on the Convert tab first, or type the numbers." if not any(w for w, *_ in self.words) else "No sheet numbers were found. Click \u201cShow where the number is\u201d, or type them.")
+    def summary(self):
+        k = sum(1 for no, _ in self.names() if no); N = len(self.src); t = f"{k} of {many(N)} have a number."; d = self.twice()
+        if d: t += f" {', '.join(d[:3])} is on more than one page; links go to the first." if len(d) == 1 else f" {', '.join(d[:3])} are on more than one page; links go to the first."
+        if self.v("b") and self.src.doc.get_toc(): t += " The bookmarks in this file will be replaced."
+        return t
+    def steps(self): return list(range(len(self.src)))
+    def chosen(self): return {n for n, (no, _) in enumerate(self.names()) if no}
+    def ticks(self): return False
+    def cards(self, n): no, name = self.names()[n]; return [Card(self.src, n, f"{no} {name}".strip() or "No number yet", mark=self.found[n][2] if self.found[n] else None)]
+    def draw(self): super().draw(); live, self.live = self.live, False; self.list.setCurrentItem(self.list.topLevelItem(self.view.at)); self.live = live
+    def result_(self): return {"names": self.names(), "links": self.v("l"), "toc": self.v("b")}
 
 
 class DeleteBox(PageBox):

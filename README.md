@@ -45,6 +45,7 @@ python t_screen.py
 python t_layers.py      # layers: drawing on them, hiding, printing
 python t_scales.py      # more than one scale on a sheet
 python t_symbols.py     # symbols placed at their real size
+python t_sheets.py      # sheet numbers and names, links between sheets
 ```
 
 Every push to `main` also builds the installer at GitHub, installs it on a real Windows machine there, and runs all of these plus `t_frame.py` and `t_two.py`, which try the window's buttons and move two windows about with a real mouse. See the Actions tab. Each run keeps its installer under "Artifacts" for 90 days. When the version in `app/pmpdf/__init__.py` is new and every check passes, the installer is published on the Releases page with its notes from `CHANGES.md`. The same version number is also in `src/`.

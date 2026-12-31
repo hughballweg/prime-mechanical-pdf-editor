@@ -176,6 +176,10 @@ class View(QAbstractScrollArea):
             for f in fs:
                 b = self.to_view(n, f["box"]); q.drawRect(b)
                 if b.width() > 40: q.drawText(b.adjusted(3, 0, -3, 0), Qt.AlignVCenter | Qt.AlignRight, f["name"])
+        if self.tool in ("select", "hand") and self.z > .15:
+            q.setPen(QPen(theme.clear(150), max(1, min(2, self.z*1.2))))
+            for l in self.cache("l", n, self.pdf.links):   # sheets that a click goes to, underlined on screen only
+                if l.get("sheet"): b = self.to_view(n, l["box"]); q.drawLine(b.bottomLeft(), b.bottomRight()) if b.width() > b.height()*.8 else q.drawLine(b.topRight(), b.bottomRight())
         if self.tool == "edit":
             q.setPen(QPen(theme.clear(110), 1, Qt.DashLine)); [q.drawPolygon(self.polyv(r, s, c)) for u in self.units(n) for c in u["quads"]] if self.z > .3 else None
             if self.hover and self.hover[0] == n: q.setPen(m); q.setBrush(theme.clear(24)); q.drawRect(self.to_view(n, self.hover[1]["box"]).adjusted(-3, -2, 3, 2)); q.setBrush(Qt.NoBrush)

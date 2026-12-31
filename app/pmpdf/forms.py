@@ -1,7 +1,7 @@
 """Keeps a PDF's list of form fields right when pages come, go or change places. Without it other programs, and the next insert, don't see the fields."""
 import re
 import fitz
-from . import layers
+from . import layers, sheets
 
 refs = lambda s: [int(x) for x in re.findall(r"(\d+) 0 R", s)]
 
@@ -48,11 +48,13 @@ def text(s): return "<feff"+s.encode("utf-16-be").hex()+">"
 
 def select(doc, order):
     """Keep these pages, in this order, with their form."""
-    at = doc.xref_get_key(doc.pdf_catalog(), "AcroForm"); doc.select(order)
+    sheets.settle(doc); at = doc.xref_get_key(doc.pdf_catalog(), "AcroForm"); doc.select(order)
     if at[0] in ("xref", "dict") and doc.xref_get_key(doc.pdf_catalog(), "AcroForm")[0] == "null": doc.xref_set_key(doc.pdf_catalog(), "AcroForm", at[1])
     mend(doc, True)
 
 
 def join(doc, src, frm=0, to=-1, at=-1, fields=True):
     """Put pages of another file into this one, with filled in fields and what is typed in them."""
+    sheets.settle(src); sheets.settle(doc); last = len(src)-1 if to < 0 else to; names = [sheets.get(src, n) for n in range(frm, last+1)]; N = len(doc)
     mend(src); mend(doc); doc.insert_pdf(src, from_page=frm, to_page=to, start_at=at, widgets=fields); mend(doc); layers.adopt(doc, src)
+    for i, q in enumerate(names): any(q) and sheets.put(doc, (N if at < 0 else at)+i, *q)
