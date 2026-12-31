@@ -1,5 +1,6 @@
 """Small and second screens, moving the window by its top bar, and rolling with the wheel pressed: python t_screen.py"""
 import os; ROOT = os.path.dirname(os.path.abspath(__file__)); os.environ['PM_FRAME'] = '1'
+import faulthandler; faulthandler.enable()
 exec(open(ROOT+'/t_ui.py').read())
 from PySide6.QtCore import QEvent, QPointF, QRect; from PySide6.QtWidgets import QAbstractButton, QDialog, QDialogButtonBox, QFileDialog, QInputDialog, QMessageBox; from PySide6.QtGui import QMouseEvent
 import pmpdf.fit as F, pmpdf.pagebox as PB, pmpdf.printing as PR, pmpdf.spellbox as SB, pmpdf.settings as SE, pmpdf.whatsnew as N, pmpdf.dialogs as D2
@@ -61,4 +62,4 @@ at_[0] = base; wheel(QTest.mousePress); wheel(QTest.mouseRelease); QTest.keyClic
 v.set_mode('one'); v.go(3); wait(100); at_[0] = base; wheel(QTest.mousePress); wheel(QTest.mouseRelease); run(150, 1200); ok('single pages turn too', v.cur > 4, v.cur); g.stop(); v.set_mode('scroll')
 w.cfg['wheel_click'] = 'drag'; wheel(QTest.mousePress); ok('the setting brings back dragging the page', g.mark is None and v.drag and v.drag['what'] == 'pan'); wheel(QTest.mouseRelease); w.cfg['wheel_click'] = 'roll'
 t = w.thumbs; tg = w.thumb_glide; q = [t.viewport().mapToGlobal(QPoint(60, 60))]; tg.where = lambda: q[0]; QTest.mouseClick(t.viewport(), Qt.MiddleButton, Qt.NoModifier, QPoint(60, 60)); a = t.verticalScrollBar().value(); q[0] += QPoint(0, 90); wait(400); ok('the Pages sidebar rolls too', t.verticalScrollBar().value() > a+100, t.verticalScrollBar().value()); tg.stop()
-print('errors', len(errs)); os._exit(0)
+QTest.qWait(300); print('errors', len(errs), flush=True)
