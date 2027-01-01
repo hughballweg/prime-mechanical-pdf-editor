@@ -2,10 +2,16 @@
 In that PDF the older version is red and the newer one blue, laid over each other so that whatever is the same turns black. It is all still linework, sharp at any zoom."""
 import json, math, re, statistics
 import fitz
-import numpy as np
 from . import geom as G, layers, sheets
 from .engine import Pdf, page_scales, pdfstr
 
+
+class Late:
+    """numpy, loaded when a comparison needs it, so that the program itself starts as fast as before"""
+    def __getattr__(self, k): import numpy; return getattr(numpy, k)
+
+
+np = Late()
 OLD, NEW = (.93, .2, .15), (.03, .55, 1); MARK = {"added": "#1565c0", "removed": "#d3202f", "changed": "#7b2fbe", "repeat": "#8a93a6"}
 VIEWS = ("Both versions", "Older version", "Newer version"); DPI = 300
 
