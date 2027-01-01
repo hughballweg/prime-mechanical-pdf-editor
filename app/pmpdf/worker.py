@@ -158,7 +158,12 @@ def many(job):
     json.dump(batch.run(job, tell, ocr_page), open(job["result"], "w", encoding="utf-8"))
 
 
-TASKS = {"many": many, "ocr": ocr, "word": to_word, "excel": to_excel, "ppt": to_ppt, "text": to_text, "images": to_images}
+def compare(job):
+    from . import compare as c
+    c.run(job, tell)
+
+
+TASKS = {"many": many, "compare": compare, "ocr": ocr, "word": to_word, "excel": to_excel, "ppt": to_ppt, "text": to_text, "images": to_images}
 if __name__ == "__main__":
     job = json.load(open(sys.argv[1], encoding="utf-8"))
     try: TASKS[job["task"]](job)

@@ -50,7 +50,7 @@ jobs:
           "PM_INSTALLED=$d" >> $env:GITHUB_ENV; "PM_QTTEST=$pwd\got\qttest" >> $env:GITHUB_ENV; "PYTHONIOENCODING=utf-8" >> $env:GITHUB_ENV
           New-Item -ItemType Directory -Force "\tmp\w\ui" > $null
       - name: Every check on the installed program
-        run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_engine t_ui1 t_ui2 t_ui3 t_ui4 t_ui5 t_ui6 t_sign t_update t_pages t_preview t_draw t_menu t_text t_forms t_screen t_layers t_scales t_symbols t_sheets t_many; exit $LASTEXITCODE'
+        run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_engine t_ui1 t_ui2 t_ui3 t_ui4 t_ui5 t_ui6 t_sign t_update t_pages t_preview t_draw t_menu t_text t_forms t_screen t_layers t_scales t_symbols t_sheets t_many t_compare; exit $LASTEXITCODE'
       - name: The window buttons and two windows, with a real mouse
         if: always()
         run: '& "$env:PM_INSTALLED\python\python.exe" t_all.py t_frame t_two; exit $LASTEXITCODE'

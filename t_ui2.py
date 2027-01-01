@@ -41,7 +41,7 @@ S['f']='work.pdf'; w.run('saveas'); ok('save',os.path.exists(O+'work.pdf') and n
 S['f']='prot.pdf'; answer({'a':'abc','b':'abc'}); w.run('password'); d=fitz.open(stream=open(O+'prot.pdf','rb').read()); ok('password',d.needs_pass)
 answer({'p':'abc'}); w.open_path(O+'prot.pdf'); ok('open pw',w.pdf.name=='prot.pdf'); w.run('nopassword'); w.run('save'); ok('remove pw',not fitz.open(O+'prot.pdf').needs_pass); w.c_close()
 S['f']='signed.pdf'; answer({'i':'new','n':'Test Person','p':'secret1','q':'secret1'}); w.run('certsign'); ok('certsign',w.pdf.name=='signed.pdf' and w.doc.sigs and w.doc.sigs[0]['ok'],w.doc.sigs and w.doc.sigs[0]['text']); shot('cert'); w.c_close()
-S['o']=ROOT+'/app/sample.pdf'; w.run('compare'); wait(200); shot('compare'); w.c_close()
+
 for k in ('word','excel','ppt','images','text'): S['f']='out.'+{'word':'docx','excel':'xlsx','ppt':'pptx','images':'png','text':'txt'}[k]; answer({}); W.sure=lambda *a:False; w.run('to:'+k); job()
 ok('exports',{'out.docx','out.xlsx','out.pptx','out.txt','out 1.png'}<=set(os.listdir(O)),sorted(f for f in os.listdir(O) if f.startswith('out')))
 W.sure=lambda *a:True; w.open_path(ROOT+'/testdata/scan.pdf'); wait(100); w.run('ocr'); job(); ok('ocr',len(w.pdf.find('OFFICE',0))>3,w.toast.text()); w.pdf.dirty=False; w.c_close()

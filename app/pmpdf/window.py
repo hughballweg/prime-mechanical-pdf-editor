@@ -14,7 +14,8 @@ from . import spell
 from .tabs import Tabs
 from .thumbs import Thumbs
 from .pagebox import CombineBox, DeleteBox, ExtractBox, InsertBox, MoveBox, ReplaceBox, SheetBox, Source, SplitBox, run_box
-from . import fit, layers, menus
+from . import compare, fit, layers, menus
+from .comparebox import CompareBox
 from .layerlist import LayerPanel
 from .manybox import DoneBox, ManyBox
 from .symbolbox import SymbolPanel
@@ -41,13 +42,13 @@ T = {"object": ("object", "Edit object", "t:object", "Move, resize or delete any
 TOOLS = {
     "Home": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Click and type. The box can be moved, resized and changed later."), T["object"], T["blank"], ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("highlight", "Highlight", "t:highlight", "U"), ("cloud", "Cloud", "t:cloud", "C"), ("cloudcall", "Cloud + callout", "t:cloudcall", "Drag a cloud, then type in its text box. The arrow finds the cloud."), ("cloudref", "Cloud + note", "t:cloudref", "Drag a cloud, then type its note number"), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), ("length", "Length", "t:length", "M"), None, ("sign", "Fill && sign", "m:sign", "Add your signature (G)"), ("merge", "Combine", "combine", "Join files into one PDF"), ("ocr", "OCR", "ocr", "Make scanned pages searchable"), ("word", "To Word", "to:word", "Save as a Word document"), ("excel", "To Excel", "to:excel", "Save as an Excel workbook that looks like the page")],
     "Comment": [T["select"], T["hand"], None, ("highlight", "Highlight", "t:highlight", "U"), ("underline", "Underline", "t:underline", ""), ("strike", "Strikeout", "t:strike", ""), ("squiggly", "Squiggly", "t:squiggly", ""), None, ("cloud", "Cloud", "t:cloud", "C"), ("cloudcall", "Cloud + callout", "t:cloudcall", "Drag a cloud, then type in its text box. The arrow finds the cloud."), ("cloudref", "Cloud + note", "t:cloudref", "Drag a cloud, then type its note number"), ("polycloud", "Free cloud", "t:polycloud", ""), ("callout", "Callout", "t:callout", "Q"), ("textbox", "Text box", "t:text", "T"), ("note", "Note", "t:note", "N"), ("stamp", "Stamp", "m:stamp", "S"), None, ("pen", "Pencil", "t:pen", "P"), ("eraser", "Eraser", "t:eraser", "Rub out pencil lines"), ("line", "Line", "t:line", "L"), ("arrow", "Arrow", "t:arrow", "A"), ("rect", "Rectangle", "t:rect", "R"), ("ellipse", "Oval", "t:ellipse", "O"), ("polyline", "Polyline", "t:polyline", ""), ("polygon", "Polygon", "t:polygon", ""), None, ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
-    "Draw": [T["select"], T["hand"], ("scale", "Set scale", "scale", "Tell the program the drawing's scale"), ("area2", "Scale area", "t:scalearea", "Drag a box around a detail or enlarged plan that has a scale of its own"), None, ("line", "Line", "t:cad:line", "Click the start and the end, or type a length"), ("polyline", "Joined lines", "t:cad:poly", "Click each corner, press Enter to finish"), ("rect", "Box", "t:cad:rect", "Click two corners, or type a size such as 10' x 8'"), ("circle", "Circle", "t:cad:circle", "Click the center, then the edge, or type how wide it is"), ("arc", "Arc", "t:cad:arc", "Click the start, the end, then a point it passes through"), ("duct", "Duct", "t:cad:duct", "Two parallel lines, for ducts, walls and pipes"), ("offset", "Offset", "offset", "Copy what is selected at an exact distance"), ("symbols", "Symbols", "symbols", "Diffusers, VAV boxes, dampers and tags, placed with a click"), None, ("length", "Dimension", "t:length", "Measure between two points (M)"), ("angle", "Angle", "t:cad:angle", "Click a leg, the corner, then the other leg"), ("perimeter", "Path", "t:perimeter", "Click each corner, double-click to finish"), ("area", "Area", "t:area", "Click each corner, double-click to finish"), ("count", "Count", "t:count", "Click each item, press Enter to finish"), None, ("compare", "Compare", "compare", "Show what changed between two versions"), ("layers", "Layers", "layers", "Show, hide and print what you draw by layer"), ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
+    "Draw": [T["select"], T["hand"], ("scale", "Set scale", "scale", "Tell the program the drawing's scale"), ("area2", "Scale area", "t:scalearea", "Drag a box around a detail or enlarged plan that has a scale of its own"), None, ("line", "Line", "t:cad:line", "Click the start and the end, or type a length"), ("polyline", "Joined lines", "t:cad:poly", "Click each corner, press Enter to finish"), ("rect", "Box", "t:cad:rect", "Click two corners, or type a size such as 10' x 8'"), ("circle", "Circle", "t:cad:circle", "Click the center, then the edge, or type how wide it is"), ("arc", "Arc", "t:cad:arc", "Click the start, the end, then a point it passes through"), ("duct", "Duct", "t:cad:duct", "Two parallel lines, for ducts, walls and pipes"), ("offset", "Offset", "offset", "Copy what is selected at an exact distance"), ("symbols", "Symbols", "symbols", "Diffusers, VAV boxes, dampers and tags, placed with a click"), None, ("length", "Dimension", "t:length", "Measure between two points (M)"), ("angle", "Angle", "t:cad:angle", "Click a leg, the corner, then the other leg"), ("perimeter", "Path", "t:perimeter", "Click each corner, double-click to finish"), ("area", "Area", "t:area", "Click each corner, double-click to finish"), ("count", "Count", "t:count", "Click each item, press Enter to finish"), None, ("compare", "Compare", "compare", "Line up two versions of a drawing set and mark every change"), ("layers", "Layers", "layers", "Show, hide and print what you draw by layer"), ("sheet", "Export list", "csv", "Save all markups to a spreadsheet file")],
     "Edit": [T["select"], T["hand"], None, ("edit", "Edit text", "t:edit", "Change words that are in the page (E)"), ("text", "Add text", "t:addtext", "Click and type. The box can be moved, resized and changed later."), T["object"], ("replace", "Replace", "replace", "Find and replace words everywhere (Ctrl+H)"), ("spell", "Spelling", "spelling", "Check every word in this PDF (F7)"), None, ("image", "Add picture", "addpic", ""), None, ("link", "Link", "t:linkbox", "Drag a box, then choose where it goes"), ("bookmark", "Bookmark", "addmark", "Add a bookmark to this page (Ctrl+B)"), ("attach", "Attach file", "attach", "")],
     "Pages": [T["blank"], ("insert", "Insert file", "insfile", "Add pages from another file or a picture"), ("copy", "From open files", "insopen", "Add pages from another PDF that is open, before or after any page"), ("extract", "Extract", "extract", "Save pages as a new file"), ("split", "Split", "split", "Cut the file into several files"), ("replace", "Replace", "reppages", "Swap a page for one from another file"), ("copy", "Duplicate", "duplicate", ""), ("pages", "Move", "movepages", "Or drag pages in the Pages sidebar"), ("sheets", "Sheet names", "sheets", "Read sheet numbers such as M-101 from the title blocks, and make mentions of them clickable"), ("reverse", "Reverse", "reverse", "Turn the page order around"), ("trash", "Delete", "delpages", ""), None, ("rotL", "Rotate left", "rotL", ""), ("rotR", "Rotate right", "rotR", ""), ("crop", "Crop", "m:crop", ""), None, ("header", "Header", "header", "Header and footer"), ("bates", "Bates", "bates", "Number every page in order"), ("water", "Watermark", "watermark", ""), ("back", "Background", "background", ""), ("flatten", "Flatten", "flatten", "Make markups and fields part of the page")],
     "Form": [T["select"], ("fields", "Edit fields", "t:fields", "Move, resize, rename or delete fields"), ("detect", "Find fields", "detect", "Turn blank lines and boxes into fields"), None, ("field", "Text field", "t:f:text", ""), ("cbox", "Check box", "t:f:check", ""), ("radio", "Radio button", "t:f:radio", ""), ("drop", "Drop-down", "t:f:combo", ""), ("listbox", "List", "t:f:list", ""), ("date", "Date", "t:f:date", ""), ("button", "Button", "t:f:button", ""), ("signfield", "Signature", "t:f:sign", ""), None, ("reset", "Clear form", "reset", ""), ("import", "Import data", "importform", ""), ("export", "Export data", "exportform", ""), ("sheet", "To sheet", "formsheet", "Collect many filled forms into one spreadsheet")],
     "Protect": [("sign", "Signature", "m:sign", "Add your drawn or typed signature (G)"), ("cert", "Certify sign", "certsign", "Sign with a smart card, a token or a digital ID"), ("check", "Check", "checksign", "Check the signatures in this file and who signed"), ("authority", "Authorities", "trusted", "The certificate authorities you trust"), None, ("lock", "Password", "password", ""), ("unlock", "Unlock", "nopassword", "Take the password off"), None, ("redact", "Redact", "t:redact", "Mark what must be removed for good"), ("find", "Find && mark", "redactfind", "Mark every place a word appears"), ("trash", "Apply", "redactgo", "Remove everything that is marked"), ("broom", "Clean file", "sanitize", "Remove hidden information")],
     "Convert": [("word", "To Word", "to:word", ""), ("excel", "To Excel", "to:excel", "A workbook that looks like the page"), ("ppt", "PowerPoint", "to:ppt", ""), ("pics", "To pictures", "to:images", ""), ("txt", "To text", "to:text", ""), None, ("ocr", "OCR", "ocr", "Make scanned pages searchable"), ("shrink", "Reduce size", "shrink", "Make the file smaller"), None, ("new", "Blank PDF", "new", "Ctrl+N"), ("frompdf", "From files", "fromfiles", "Make a PDF from pictures, Word, Excel or PowerPoint files"), ("clip", "Clipboard", "fromclip", "Make a PDF from a copied picture"), ("merge", "Combine", "combine", "Join files into one PDF"), ("many", "Many files", "many", "Stamp, add headers, make searchable or combine a whole folder at once")],
-    "View": [T["select"], T["hand"], ("zoom", "Zoom box", "t:zoombox", "Drag a box to zoom in (Z)"), ("snap", "Snapshot", "t:snap", "Copy part of a page as a picture"), None, ("fit", "Fit page", "fit:page", "Ctrl+0"), ("width", "Fit width", "fit:width", "Ctrl+2"), ("one", "Actual size", "actual", "Ctrl+1"), None, ("one", "Single page", "v:one", ""), ("scroll", "Scrolling", "v:scroll", ""), ("two", "Two pages", "v:two", ""), ("twoscroll", "Two, scroll", "v:twoscroll", ""), None, ("compare", "Compare", "compare", "Show what changed between two versions"), ("layers", "Layers", "layers", "Show or hide the layers in this PDF"), ("full", "Full screen", "full", "F11")],
+    "View": [T["select"], T["hand"], ("zoom", "Zoom box", "t:zoombox", "Drag a box to zoom in (Z)"), ("snap", "Snapshot", "t:snap", "Copy part of a page as a picture"), None, ("fit", "Fit page", "fit:page", "Ctrl+0"), ("width", "Fit width", "fit:width", "Ctrl+2"), ("one", "Actual size", "actual", "Ctrl+1"), None, ("one", "Single page", "v:one", ""), ("scroll", "Scrolling", "v:scroll", ""), ("two", "Two pages", "v:two", ""), ("twoscroll", "Two, scroll", "v:twoscroll", ""), None, ("compare", "Compare", "compare", "Line up two versions of a drawing set and mark every change"), ("layers", "Layers", "layers", "Show or hide the layers in this PDF"), ("full", "Full screen", "full", "F11")],
 }
 RAILC, RAILON = ("icon", "accent"), ("accent", "accent")
 KEYS = {"V": "select", "H": "hand", "Z": "zoombox", "E": "edit", "D": "object", "U": "highlight", "C": "cloud", "Q": "callout", "N": "note", "T": "text", "R": "rect", "O": "ellipse", "L": "line", "A": "arrow", "P": "pen", "M": "length"}
@@ -212,10 +213,12 @@ class Window(QMainWindow):
         h.addWidget(self.flat("minus", "Zoom out (Ctrl+-)", lambda: self.view and self.view.set_zoom(self.view.z/1.2))); self.zl = QToolButton(); self.zl.setMinimumWidth(54); self.zl.setToolTip("Choose a zoom"); self.zl.clicked.connect(self.zoom_menu); h.addWidget(self.zl); h.addWidget(self.flat("add", "Zoom in (Ctrl++)", lambda: self.view and self.view.set_zoom(self.view.z*1.2)))
         for t, tip, c in (("Width", "Fit width (Ctrl+2)", "fit:width"), ("Page", "Fit page (Ctrl+0)", "fit:page")): b = QToolButton(); b.setText(t); b.setToolTip(tip); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=0, c=c: self.run(c)); h.addWidget(b)
         self.b_view = self.flat("scroll", "Page layout", lambda: self.menu_for("view").exec(self.b_view.mapToGlobal(QPoint(0, -self.menu_for("view").sizeHint().height()-8)))); h.addWidget(self.b_view); self.b_back = QToolButton(); self.b_back.setText("Back"); self.b_back.setToolTip("Go back to where you clicked the link (Alt+Left)"); self.b_back.setFocusPolicy(Qt.NoFocus); self.b_back.clicked.connect(self.c_goback); self.b_back.hide(); h.addWidget(self.b_back); self.bit = bit(); h.addWidget(self.bit); self.pinfo = QLabel(objectName="dim"); h.addWidget(self.pinfo)
-        self.jobbar = Float(self.stage, "opts"); h = self.jobbar.row; h.setSpacing(10); self.status = QLabel(); h.addWidget(self.status); self.prog = QProgressBar(); self.prog.setFixedSize(170, 8); self.prog.setTextVisible(False); h.addWidget(self.prog); self.stopb = QToolButton(); self.stopb.setText("Stop"); self.stopb.clicked.connect(self.stop_job); h.addWidget(self.stopb); self.jobbar.hide(); self.foot.hide(); self.opts.hide(); self.opts2.hide()
+        self.jobbar = Float(self.stage, "opts"); h = self.jobbar.row; h.setSpacing(10); self.status = QLabel(); h.addWidget(self.status); self.prog = QProgressBar(); self.prog.setFixedSize(170, 8); self.prog.setTextVisible(False); h.addWidget(self.prog); self.stopb = QToolButton(); self.stopb.setText("Stop"); self.stopb.clicked.connect(self.stop_job); h.addWidget(self.stopb); self.cmp = Float(self.stage, "zoom"); h = self.cmp.row; self.cmp_b = [self.flat("left", "Previous change (Shift+F8)", self.c_prevchange), self.flat("right", "Next change (F8)", self.c_nextchange)]; self.cmp_t = QLabel(alignment=Qt.AlignCenter); self.cmp_t.setMinimumWidth(118); h.addWidget(self.cmp_b[0]); h.addWidget(self.cmp_t); h.addWidget(self.cmp_b[1]); h.addWidget(bit()); self.cmp_v = {}
+        for k, t, tip in zip(compare.VIEWS, ("Both", "Older", "Newer"), ("Red was removed, blue was added, black is the same", "Only the older version, in its own colors", "Only the newer version, in its own colors")): b = QToolButton(); b.setText(t); b.setToolTip(tip); b.setCheckable(True); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=0, k=k: self.show_version(k)); h.addWidget(b); self.cmp_v[k] = b
+        self.cmp.hide(); self.jobbar.hide(); self.foot.hide(); self.opts.hide(); self.opts2.hide()
     def working(self, text): self.status.setText(text); self.prog.setMaximum(0); self.stopb.setVisible(bool(self.jobs)); self.jobbar.show(); self.put_floats()
     def put_floats(self):
-        w, h = self.stage.width(), self.stage.height(); shown = [f for f in (self.opts, self.opts2, self.finder, self.foot, self.jobbar) if not f.isHidden()]
+        w, h = self.stage.width(), self.stage.height(); shown = [f for f in (self.opts, self.opts2, self.finder, self.foot, self.cmp, self.jobbar) if not f.isHidden()]
         for t in (*getattr(self, "says", ()), ""):   # as much about the page as there is room for
             self.pinfo.setText(t); self.pinfo.setVisible(bool(t)); self.bit.setVisible(bool(t)); self.foot.row.invalidate()
             if self.foot.row.sizeHint().width() <= w-12: break
@@ -226,7 +229,7 @@ class Window(QMainWindow):
             [b.setToolButtonStyle(style) for b in self.obs.values()]; self.opts2.row.invalidate()
             if self.opts2.row.sizeHint().width() <= w: break
         for f in shown: f.row.activate(); f.adjustSize(); f.raise_()
-        ow, fw = self.opts.width() if self.opts in shown else 0, self.finder.width() if self.finder in shown else 0; self.opts.move((w-ow)//2, 0); self.opts2.move(max(-8, (w-self.opts2.width())//2), max(47, self.opts.height()-21) if ow else 0); clash = ow and (w+ow)//2 > w-fw; self.finder.move(w-fw-10, max(50, self.opts.height()-18) if clash else 0); self.foot.move((w-self.foot.width())//2, h-self.foot.height()-4); self.jobbar.move((w-self.jobbar.width())//2, h-self.jobbar.height()-(56 if self.foot in shown else 6))
+        ow, fw = self.opts.width() if self.opts in shown else 0, self.finder.width() if self.finder in shown else 0; self.opts.move((w-ow)//2, 0); self.opts2.move(max(-8, (w-self.opts2.width())//2), max(47, self.opts.height()-21) if ow else 0); clash = ow and (w+ow)//2 > w-fw; self.finder.move(w-fw-10, max(50, self.opts.height()-18) if clash else 0); self.foot.move((w-self.foot.width())//2, h-self.foot.height()-4); self.cmp.move((w-self.cmp.width())//2, h-self.cmp.height()-56); self.jobbar.move((w-self.jobbar.width())//2, h-self.jobbar.height()-(108 if self.cmp in shown else 56 if self.foot in shown else 6))
     def show_find(self, on):
         if on and not self.doc: self.say("Open a PDF first."); return
         self.finder.setVisible(on); self.put_floats()
@@ -292,7 +295,7 @@ class Window(QMainWindow):
     def style(self, t): t = SAME.get(t, t); return {**STYLE0, **STYLES.get(t, {}), **self.cfg["styles"].get(t, {})}
     def keep_tool(self): return self.cfg["stay"]
     def say(self, text, ms=5200):
-        self.toast.setText(text); self.toast.setMaximumWidth(max(300, self.width()-300)); self.toast.setMinimumWidth(min(620, 60+self.toast.fontMetrics().horizontalAdvance(text))); self.toast.adjustSize(); r = self.centralWidget().rect(); self.toast.move((r.width()-self.toast.width())//2, r.height()-self.toast.height()-72); self.toast.show(); self.toast.raise_(); self.tt.start(ms)
+        self.toast.setText(text); self.toast.setMaximumWidth(max(300, self.width()-300)); self.toast.setMinimumWidth(min(620, 60+self.toast.fontMetrics().horizontalAdvance(text))); self.toast.adjustSize(); r = self.centralWidget().rect(); self.toast.move((r.width()-self.toast.width())//2, r.height()-self.toast.height()-(124 if self.cmp.isVisible() else 72)); self.toast.show(); self.toast.raise_(); self.tt.start(ms)
     def tip(self, key, text):
         """Something worth knowing, said the first few times only."""
         T = self.cfg.setdefault("tips", {}); T[key] = T.get(key, 0)+1
@@ -321,7 +324,7 @@ class Window(QMainWindow):
             with open(os.path.join(self.home, "errors.log"), "a", encoding="utf-8") as f: f.write(f"\n{datetime.datetime.now():%Y-%m-%d %H:%M}\n"+"".join(traceback.format_exception(e))[-3000:])
         except OSError: pass
     def keys(self):
-        for k, c in {"Ctrl+O": "open", "Ctrl+S": "save", "Ctrl+Shift+S": "saveas", "Ctrl+P": "print", "Ctrl+N": "new", "Ctrl+Z": "undo", "Ctrl+Y": "redo", "Ctrl+Shift+Z": "redo", "Ctrl+W": "close", "Ctrl+H": "replace", "Ctrl+B": "addmark", "Ctrl+0": "fit:page", "Ctrl+2": "fit:width", "Ctrl+1": "actual", "F11": "full", "Ctrl+C": "copy", "Ctrl+X": "cut", "Ctrl+V": "paste", "Ctrl+A": "all", "Ctrl+D": "props", "F7": "spelling", "Alt+Left": "goback"}.items(): QShortcut(QKeySequence(k), self, activated=lambda c=c: self.shortcut(c))
+        for k, c in {"Ctrl+O": "open", "Ctrl+S": "save", "Ctrl+Shift+S": "saveas", "Ctrl+P": "print", "Ctrl+N": "new", "Ctrl+Z": "undo", "Ctrl+Y": "redo", "Ctrl+Shift+Z": "redo", "Ctrl+W": "close", "Ctrl+H": "replace", "Ctrl+B": "addmark", "Ctrl+0": "fit:page", "Ctrl+2": "fit:width", "Ctrl+1": "actual", "F11": "full", "Ctrl+C": "copy", "Ctrl+X": "cut", "Ctrl+V": "paste", "Ctrl+A": "all", "Ctrl+D": "props", "F7": "spelling", "Alt+Left": "goback", "F8": "nextchange", "Shift+F8": "prevchange"}.items(): QShortcut(QKeySequence(k), self, activated=lambda c=c: self.shortcut(c))
         QShortcut(QKeySequence("Ctrl+F"), self, activated=lambda: self.show_find(True)); QShortcut(QKeySequence("Ctrl+Shift+N"), self, activated=lambda: self.run("insblank")); QShortcut(QKeySequence("F3"), self, activated=lambda: self.step_hit(1)); QShortcut(QKeySequence("Shift+F3"), self, activated=lambda: self.step_hit(-1)); QShortcut(QKeySequence("Ctrl+="), self, activated=lambda: self.view and self.view.set_zoom(self.view.z*1.2)); QShortcut(QKeySequence("Ctrl++"), self, activated=lambda: self.view and self.view.set_zoom(self.view.z*1.2)); QShortcut(QKeySequence("Ctrl+-"), self, activated=lambda: self.view and self.view.set_zoom(self.view.z/1.2)); QApplication.instance().installEventFilter(self)
     def shortcut(self, c):
         w = QApplication.focusWidget()
@@ -385,6 +388,7 @@ class Window(QMainWindow):
         for i in range(1, self.bar.count()): q = self.body.widget(i).pdf; self.bar.setTabText(i, ("● " if q.dirty else "")+q.name.replace("&", "&&")); self.bar.setTabToolTip(i, q.path or q.name)
         self.setWindowTitle((("● " if p.dirty else "")+p.name+" - " if p else "")+APP)
         self.fit_rail()
+        self.sync_compare()
         if d: self.page_label(); self.zoom_label(); self.sync_opts(); self.b_view.setIcon(icon(v.mode, 20))
         self.put_floats()
     def page_label(self):
@@ -581,16 +585,20 @@ class Window(QMainWindow):
             for i in range(1, w.body.count()):
                 if w.body.widget(i).pdf.path and os.path.normcase(os.path.abspath(w.body.widget(i).pdf.path)) == os.path.normcase(path): w.bar.setCurrentIndex(i); w is self or (w.raise_(), w.activateWindow()); return
         if not path.lower().endswith(".pdf"): self.make_pdf([path]); return
+        pdf = self.load_pdf(path)
+        if pdf is None: return
+        self.cfg["recent"] = [path]+[x for x in self.cfg["recent"] if x != path][:14]; self.save_cfg(); return self.add_doc(pdf)
+    def load_pdf(self, path):
+        """Read a file, and ask for its password if it has one. -> Pdf, or None"""
         pw, msg = None, "This file has a password. Type it to open the file."
         while True:
-            try: pdf = self.busy(lambda: Pdf(path=path, password=pw)); break
+            try: return self.busy(lambda: Pdf(path=path, password=pw))
             except Locked:
                 r = form(self, os.path.basename(path), [("p", "Password", "password")], "Open", msg)
                 if not r: return
                 pw, msg = r["p"], "That password did not work. Try again."
             except FileNotFoundError: self.say("That file is no longer there."); self.cfg["recent"] = [x for x in self.cfg["recent"] if x != path]; self.fill_recent(); return
             except Exception as e: self.log(e); self.say(f"{os.path.basename(path)} could not be opened. It may be damaged or not a PDF."); return
-        self.cfg["recent"] = [path]+[x for x in self.cfg["recent"] if x != path][:14]; self.save_cfg(); return self.add_doc(pdf)
     def c_open(self):
         for p in QFileDialog.getOpenFileNames(self, "Open", self.folder(), ANY+";;"+PDFS)[0]: self.open_path(p)
     def folder(self): p = self.pdf.path if self.pdf and self.pdf.path else next(iter(self.cfg["recent"]), ""); return os.path.dirname(p) if p else os.path.expanduser("~/Documents")
@@ -1203,13 +1211,18 @@ class Window(QMainWindow):
         if not r: return
         d = self.write_files(r["files"], r["c"])
         if d: r["o"] and QDesktopServices.openUrl(QUrl.fromLocalFile(d)); self.say(f"Made {len(r['files'])} file{'s' if len(r['files']) > 1 else ''}.")
-    def c_sheets(self):
-        p = self.pdf; words = []; N = len(p); bar = QProgressDialog("Reading the title blocks", "Cancel", 0, N, self); bar.setWindowTitle("Sheet names"); bar.setWindowModality(Qt.WindowModal); bar.setMinimumDuration(600)
+    def read_words(self, p, text):
+        """[(words, width, height)] of every page, or None when it was stopped"""
+        N = len(p); out = []; bar = QProgressDialog(text, "Cancel", 0, N, self); bar.setWindowTitle(p.name); bar.setWindowModality(Qt.WindowModal); bar.setMinimumDuration(600)
         for n in range(N):
             bar.setValue(n)
-            if bar.wasCanceled(): return
-            words.append((self.view.words(n), *p.size(n)))
-        bar.setValue(N); r = run_box(SheetBox(self, self.here(), ranges, self.view.cur, words, [p.sheet(n) for n in range(N)]))
+            if bar.wasCanceled(): return None
+            out.append((p.words(n), *p.size(n)))
+        bar.setValue(N); bar.deleteLater(); return out
+    def c_sheets(self):
+        p = self.pdf; N = len(p); words = self.read_words(p, "Reading the title blocks")
+        if words is None: return
+        r = run_box(SheetBox(self, self.here(), ranges, self.view.cur, words, [p.sheet(n) for n in range(N)]))
         if not r: return
         c = self.busy(p.name_sheets, r["names"], r["toc"], r["links"]); k = sum(1 for q in r["names"] if q[0]); self.page_label(); self.say(f"Named {k} sheet{'s' if k != 1 else ''}"+(f" and made {c} link{'s' if c != 1 else ''}. Click one to go to its sheet." if c else ". No mentions of other sheets were found." if r["links"] else "."))
     def c_reppages(self):
@@ -1261,22 +1274,40 @@ class Window(QMainWindow):
         for n in range(len(self.pdf)):
             for a in [m for m in self.view.marks(n) if m["type"] not in ("scalebox", "scalearea")]: w.writerow([n+1, a.get("kind") or a.get("name") or NAMES.get(a["type"], a["type"]), safe(a.get("text") or ""), safe(a.get("note") or ""), G.measured(a), safe(a.get("layer") or ""), safe(a.get("author") or ""), (a.get("at_time") or "").replace("T", " ")])
         write_file(f, o.getvalue().encode("utf-8-sig")); self.say("List saved. It opens in Excel.")
+    def pick_pdf(self, title):
+        f = QFileDialog.getOpenFileName(self, title, self.folder(), PDFS)[0]
+        if not f: return None
+        return next((p for p in self.open_pdfs() if p.path and os.path.normcase(os.path.abspath(p.path)) == os.path.normcase(os.path.abspath(f))), None) or self.load_pdf(f)
     def c_compare(self):
-        if self.doc: new = QFileDialog.getOpenFileName(self, "Choose the older version to compare with", self.folder(), PDFS)[0]; pair = (new, None)
-        else: self.say("Open the newer version first, then press Compare."); return
-        if not pair[0]: return
-        a, b = Pdf(path=pair[0]), self.pdf; self.busy(self._compare, a, b)
-    def _compare(self, a, b):
-        from PIL import Image
-        out = fitz.open(); diff = []
-        for n in range(max(len(a), len(b))):
-            W, H = (b if n < len(b) else a).size(n); dpi = min(150, int(5200/max(W, H)*72)); im = []
-            for p in (a, b):
-                if n < len(p): pm = p.doc[n].get_pixmap(matrix=fitz.Matrix(W*dpi/72/p.size(n)[0], H*dpi/72/p.size(n)[1]), colorspace=fitz.csGRAY); im.append(Image.frombytes("L", (pm.width, pm.height), pm.samples))
-                else: im.append(None)
-            s = next(i for i in im if i).size; A, B = (i.resize(s) if i and i.size != s else i or Image.new("L", s, 255) for i in im); from PIL import ImageChops
-            d = ImageChops.difference(A, B).point(lambda v: 255 if v > 90 else 0).histogram()[255]; d > s[0]*s[1]*2e-5 and diff.append(n+1); g = ImageChops.darker(A, B); soft = lambda c, o: ImageChops.lighter(c, g); import io; o = io.BytesIO(); Image.merge("RGB", (B, g, A)).save(o, "PNG"); pg = out.new_page(width=W, height=H); pg.insert_image(pg.rect, stream=o.getvalue())
-        q = Pdf(data=out.tobytes(deflate=True), name=f"Compare {b.name}"); q.dirty = False; self.add_doc(q); tell(self, "Compare", "Red shows what was removed, blue shows what was added, and black is the same in both.\n\n"+(f"Pages with changes: {', '.join(map(str, diff[:60]))}." if diff else "No differences were found."))
+        if self.jobs: self.say("Another job is still running."); return
+        b = CompareBox(self, self.pdf if self.pdf and not self.pdf._cat("PMCompare") else None); r = run_box(b)
+        if not r: return
+        d = tempfile.mkdtemp(prefix="pm-"); spec = {"task": "compare", "a": os.path.join(d, "a.pdf"), "b": os.path.join(d, "b.pdf"), "out": os.path.join(d, "compare.pdf"), **r}
+        for k, s in (("a", "old"), ("b", "new")): write_file(spec[k], b.side[s].doc.tobytes(encryption=fitz.PDF_ENCRYPT_NONE))
+        name = f"{os.path.splitext(r['names'][1])[0]} compared.pdf"
+        def done(f):
+            import shutil; data = open(f, "rb").read(); shutil.rmtree(d, ignore_errors=True); q = Pdf(data=data, name=name); q.dirty = True; self.add_doc(q); self.sync(); self.say(json.loads(q._cat("PMCompare"))["total"], 9000)
+        self.job(spec, "Comparing", done)
+    # a comparison has a bar to go from change to change, and to look at one version alone
+    def changes(self):
+        """[(page, mark)] in reading order, without the spots that changed on most sheets"""
+        p = self.pdf; k = (id(p), p.rev)
+        if getattr(self, "ckey", None) != k: self.ckey = k; self.clist = [(n, a) for n in range(len(p)) for a in sorted((a for a in self.view.marks(n) if a.get("cmp") and a["cmp"] != "repeat"), key=lambda a: (round(G.bounds(a)[1]/60), G.bounds(a)[0]))] if p._cat("PMCompare") else []
+        return self.clist
+    def sync_compare(self):
+        on = bool(self.doc) and bool(self.pdf._cat("PMCompare")); self.cmp.setVisible(on)
+        if not on: return
+        L = self.changes(); v = self.view; i = next((i for i, (n, a) in enumerate(L) if n == v.sel_page and v.sel == [a["xref"]]), None); self.cmp_t.setText(f"Change {i+1} of {len(L)}" if i is not None else f"{len(L)} change{'s' if len(L) != 1 else ''}" if L else "No changes"); [b.setEnabled(bool(L)) for b in self.cmp_b]; S = {k: o for k, o, _ in self.pdf.layers()}; [b.setChecked(S.get(k, False)) for k, b in self.cmp_v.items()]
+    def step_change(self, k):
+        L = self.changes()
+        if not L: return
+        v = self.view; i = next((i for i, (n, a) in enumerate(L) if n == v.sel_page and v.sel == [a["xref"]]), None)
+        if i is None: i = next((i for i, (n, _) in enumerate(L) if n >= v.cur), 0) if k > 0 else next((i for i in range(len(L)-1, -1, -1) if L[i][0] <= v.cur), len(L)-1)
+        else: i = (i+k) % len(L)
+        n, a = L[i]; b = G.bounds(a); w, h = v.viewport().width(), v.viewport().height(); W, H = self.pdf.size(n); fit = min(w/W, h/H)/UNIT*.95; v.set_tool("select"); v.set_zoom(max(fit, min(2, w*.45/UNIT/b[2], h*.45/UNIT/b[3]))); v.show_box(n, b); self.from_list = (a["xref"],); v.pick([a["xref"]], n); self.sync_compare()
+    def c_nextchange(self): self.step_change(1)
+    def c_prevchange(self): self.step_change(-1)
+    def show_version(self, k): self.pdf.show_layers({q: q == k for q in compare.VIEWS}); self.sync_compare()
 
     # ------------------------------------------------------------ forms
     def c_detect(self):
@@ -1606,7 +1637,7 @@ if($w){$w.Quit()}; if($x){$x.Quit()}; if($p){$p.Quit()}
         c = self.cfg; self.stay.setChecked(bool(c["stay"])); self.snapb.setChecked(c.get("snap", True)); self.gridb.setChecked(bool(c.get("grid"))); self.rt.setInterval(1000*c.get("recover", 30)); self.thumbs.turn = c.get("wheel_thumbs", 1); self.thumb_size(c.get("size_thumbs", 152)); self.fit_rail()
         for i in range(1, self.body.count()): v = self.body.widget(i).view; v.verticalScrollBar().setSingleStep(int(40*c.get("wheel", 1))); v.caches.clear(); v.viewport().update()
         self.sync()
-    def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, D edit object, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+X cut, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen, Alt+Left goes back after a click on a link. Click the wheel, then move the mouse up or down to roll through the pages. Click again to stop, or hold the wheel down and let go. Drag a tab out of its row for a second window, or onto another window to put it there.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
+    def c_keys(self): tell(self, "Shortcuts", "Tools: V select, H hand, Z zoom, E edit text, D edit object, U highlight, C cloud, Q callout, N note, T text box, R rectangle, O oval, L line, A arrow, P pencil, M length, S stamp, G sign.\n\nFiles: Ctrl+N new blank PDF, Ctrl+Shift+N add a blank page, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print, Ctrl+W close.\n\nEditing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+X cut, Ctrl+C copy, Ctrl+V paste, Ctrl+F find, Ctrl+H replace, F7 spelling, F8 next change when you compare, Delete removes what is selected. Arrow keys nudge it.\n\nView: Ctrl and the mouse wheel zooms, Ctrl+0 fits the page, Ctrl+2 fits the width, F11 full screen, Alt+Left goes back after a click on a link. Click the wheel, then move the mouse up or down to roll through the pages. Click again to stop, or hold the wheel down and let go. Drag a tab out of its row for a second window, or onto another window to put it there.\n\nDrawing to scale: type a size such as 12' 6\" or 10' x 8' while you draw, then press Enter. Hold Shift to keep lines straight, or Alt to turn off snapping for a moment.")
     # new versions, the way Prime's estimating launcher does it: a banner, a window that asks, a restart, then what's new. One updater serves every window.
     up = None; later = told = False; opened = 0; about = None
     @classmethod

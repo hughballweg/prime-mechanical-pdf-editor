@@ -1,5 +1,13 @@
 # What's new
 
+## 1.16.0
+
+- Compare, on the View tab, is new. Choose the older and the newer version of a drawing set, and it pairs the sheets by number, lines them up, and marks every change with a cloud and a note such as Was 12x10, Now 16x10.
+- What was removed shows in red and what was added in blue. Switch between both versions, only the older or only the newer one with the buttons at the bottom.
+- Go from change to change with the arrows at the bottom, or F8 and Shift+F8.
+- The first page lists every sheet and what changed on it, with new sheets and sheets that were taken out. Click a row to go there.
+- Something that changed in the same spot on most sheets, such as the date in the title block, is marked in gray and not counted.
+
 ## 1.15.0
 
 - Sheet names, on the Pages tab: reads the sheet numbers and names from the title blocks of a plan set, such as M101 Mechanical plan. Check them beside a picture of each sheet and correct any of them.
